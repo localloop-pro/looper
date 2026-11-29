@@ -15,17 +15,14 @@ router = APIRouter(prefix="/api", tags=["reviews"])
 @router.post("/reviews", dependencies=[Depends(require_public_writes)])
 def submit_review(req: SubmitReviewRequest, db: Session = Depends(get_db)):
     """Submit a review for a business."""
-    # Verify business exists
     business = db.query(Business).filter(Business.id == req.business_id).first()
     if not business:
         raise HTTPException(status_code=404, detail="Business not found")
 
-    # Verify user exists
     user = db.query(User).filter(User.id == req.user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    # Check for duplicate review
     existing = db.query(Review).filter(
         Review.business_id == req.business_id,
         Review.user_id == req.user_id,
@@ -45,7 +42,6 @@ def submit_review(req: SubmitReviewRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(review)
 
-    # Update business rating cache
     avg = db.query(func.avg(Review.rating)).filter(
         Review.business_id == req.business_id
     ).scalar()
