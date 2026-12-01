@@ -222,7 +222,10 @@ def search_businesses(
         conditions.append(func.fold_accents(Business.suburb).like(pattern))
         conditions.append(func.fold_accents(Business.description).like(pattern))
 
-    query = query.filter(or_(*conditions))
+    # No tokens -> no text filter (an empty or_() was a silent no-op, and is
+    # deprecated in SQLAlchemy 2.1).
+    if conditions:
+        query = query.filter(or_(*conditions))
 
     businesses = query.all()
 
