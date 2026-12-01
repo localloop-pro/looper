@@ -57,11 +57,6 @@ def review_stats(db: Session, business_ids) -> dict[int, tuple[int, float | None
 _NO_REVIEWS = (0, None, None)
 
 
-def get_top_review(business_id: int, db: Session) -> str | None:
-    """Get the most recent public review for a business."""
-    return top_reviews(db, [business_id]).get(business_id)
-
-
 def top_reviews(db: Session, business_ids) -> dict[int, str | None]:
     """Most recent public-review excerpt for many businesses.
 
@@ -88,17 +83,6 @@ def top_reviews(db: Session, business_ids) -> dict[int, str | None]:
                     excerpt += "..."
                 tops[review.business_id] = f'"{excerpt}"'
     return tops
-
-
-def resolve_card_url(biz: Business, db: Session) -> str | None:
-    """Pass-through HybridCard public URL for "View card →" (never a ranking input).
-
-    Prefer an active deal's public_card_url, else the business website set by
-    bridge ingest (which IS public_card_url). Accept any host — prod
-    ``*.hybridcard.ai`` and local/dev ``http://localhost:3000/c/{slug}`` alike.
-    Never rebuild from slug and never rewrite the stored URL.
-    """
-    return card_urls(db, [biz]).get(biz.id)
 
 
 def card_urls(db: Session, businesses) -> dict[int, str | None]:

@@ -12,8 +12,9 @@ while HybridCard is running locally.
 `biz.website` as a card URL when it contained `.hybridcard.ai`. Local
 HybridCard emits path URLs via `buildClaimUrl()` (`APP_URL` + `/c/{slug}`).
 
-**Fix:** `resolve_card_url()` in `backend/routes/search.py` — pass through
-active `Deal.public_card_url` or bridge-set `Business.website` for any host.
+**Fix:** `card_urls()` (and batched `top_reviews()` for excerpts) in
+`backend/routes/search.py` — pass through active `Deal.public_card_url` or
+bridge-set `Business.website` for any host.
 Ingest already stores the payload URL as-is (no rewrite). Jarvis/map-bus
 already use `r.card_url` without inventing a slug.
 
