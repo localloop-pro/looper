@@ -5,7 +5,7 @@
 #   - python-dotenv 1.0.1 → 1.2.2: clears CVE-2026-28684 (symlink race in set_key/unset_key)
 #   - Looper code verified: main + routes/{search,reviews,users,map}.py load with 16 routes, FastAPI 0.133.1
 fastapi==0.165.0
-uvicorn[standard]==0.30.0
+uvicorn[standard]==0.55.0
 sqlalchemy==2.1.9
 pydantic==2.14.4
 python-dotenv==1.2.4
