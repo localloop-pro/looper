@@ -181,8 +181,8 @@ The existing gateway read (`GET /api/bot/map/pins`, the one Looper reads at `loc
 
 | # | Finding | Fix | Effort | Risk | Done when |
 |---|---|---|---|---|---|
-| B-1 | B25: CORS list hardcoded at `backend/main.py:23-39`, `allow_credentials=True` | `LOOPER_CORS_ORIGINS` env, forwarded in `docker-compose.yml` | S | Empty env in Coolify must not blank the list | `tests/test_cors.py` passes; `curl -H "Origin: https://localloop.ai"` returns the `access-control-allow-origin` header |
-| B-2 | B26: N+1 review queries and Python-side radius in `search.py:109-129`, `discover.py:294-309` | One `GROUP BY business_id` aggregate, `lat/lng BETWEEN` prefilter | M | Ranking ties must not move | `test_search_antibias.py` still green; new `test_search_query_count.py` asserts the statement count for one search does not grow with the number of matching businesses |
+| B-1 | B25: CORS list hardcoded at `backend/main.py:23-39`, `allow_credentials=True` | `LOOPER_CORS_ORIGINS` env, forwarded in `docker-compose.yml` | S | Empty env in Coolify must not blank the list | `tests/test_write_guard_cors_pii.py`, `tests/test_edge_read_boundary.py`, `tests/test_origin_lock.py`; `curl -H "Origin: https://localloop.ai"` returns the `access-control-allow-origin` header |
+| B-2 | B26: Python-side radius / missing bbox SQL prefilter in search and discover | `lat/lng BETWEEN` prefilter | M | Ranking ties must not move | N+1 review and card URL batching done (`review_stats`, `top_reviews`, `card_urls`; `tests/test_search_sql_budget.py`); bbox prefilter still open; `test_search_antibias.py` stays green |
 | B-3 | B27: contract sample hardcoded in `tests/conftest.py:43-66`, `extra="ignore"` at `schemas.py:98,125` hides drift | Export JSON fixture from HybridCard, load it in `conftest.py`, `extra="forbid"` in tests only | S | Two repos must copy the same file | `test_contract_fixture.py::test_fixture_has_no_unknown_fields` passes in Looper; `bridge.test.ts` in HybridCard writes the same JSON |
 | B-4 | B26b: kaspa badge `fetch` has no timeout, `fresh` never expires client-side (`web/kaspa-identity.js:91-102`) | `AbortSignal.timeout(8000)`, local expiry timer at `expiresAt` | S | Flicker if `expiresAt` is already past on arrival | Playwright stalled-refresh regression: `data-state` leaves `fresh` at `expiresAt` and the request count keeps rising |
 | B-5 | B25: `POST /api/onboard`, `/api/reviews`, `/api/pins` are unauthenticated, untested, unlimited | Tests plus a per-IP rate limit dependency | M | TestClient IP is constant; limit must be env-tunable | `tests/test_public_writes.py` passes, including one HTTP 429 case |
@@ -233,80 +233,19 @@ Keep the list explicit. Browsers reject `allow_credentials=True` together with `
       LOOPER_CORS_ORIGINS: ${LOOPER_CORS_ORIGINS:-}
 ```
 
-**Test** (`$LP/backend/tests/test_cors.py`, new, uses the `client` fixture from `conftest.py:36-40`):
+**Tests (in repo):** `tests/test_write_guard_cors_pii.py` (CORS policy helpers), `tests/test_edge_read_boundary.py`, and `tests/test_origin_lock.py` — not a separate `test_cors.py`.
 
-```python
-def test_allowed_origin_gets_cors_header(client):
-    r = client.get("/health", headers={"Origin": "https://localloop.ai"})
-    assert r.status_code == 200
-    assert r.headers.get("access-control-allow-origin") == "https://localloop.ai"
+Effort S · Risk: an env override that omits `https://localloop.ai` reintroduces the 2026-07-28 outage; those tests plus a curl with an `Origin:` header (curl without one always "works", per the gotcha) are the guard.
 
-def test_unknown_origin_gets_no_cors_header(client):
-    r = client.get("/health", headers={"Origin": "https://evil.example"})
-    assert "access-control-allow-origin" not in r.headers
-```
-
-Effort S · Risk: an env override that omits `https://localloop.ai` reintroduces the 2026-07-28 outage; the test above plus a curl with an `Origin:` header (curl without one always "works", per the gotcha) is the guard.
-
-**Verify:** `cd "$LP/backend" && .venv/bin/python -m pytest -q tests/test_cors.py` then `curl -si -H "Origin: https://localloop.ai" http://localhost:8010/health | grep -i access-control`.
+**Verify:** `cd "$LP/backend" && .venv/bin/python -m pytest -q tests/test_write_guard_cors_pii.py tests/test_edge_read_boundary.py tests/test_origin_lock.py` then `curl -si -H "Origin: https://localloop.ai" http://localhost:8010/health | grep -i access-control`.
 
 ### B-2. Grouped review aggregates and a bounding-box prefilter
 
-**Today:**
+**Done (N+1):** `/search` and `/discover` batch review stats, top review text, and card URLs via `review_stats()`, `top_reviews()`, and `card_urls()` in `backend/routes/search.py` (discover imports the same helpers). Statement count no longer scales with every matching row; `tests/test_search_sql_budget.py` is the guard.
 
-- `$LP/backend/routes/search.py:109` loads every matching business with `query.all()`, then per business runs a count (`:114-116`), an average (`:118-120`) and the top review (`:129`, which is `get_top_review` at `:24-35`). Three statements per row.
-- The radius test runs in Python after the load (`search.py:124-127`), so a Bondi query still reads Byron rows.
-- `$LP/backend/routes/discover.py:294` does the same with a fourth statement (`:301-309` count, avg, max created_at; `:338` top review).
-- `_graph_discover` adds three full-table scans at `discover.py:125-158`.
-- `$LP/backend/models.py:56-57` stores `lat`/`lng` as plain `Float` with no index (the only indexes are on `category`, `suburb`, `join_code`, `business_id`, `event_id`, `deal_id`). SQLite has no geo index; a `BETWEEN` on two floats is still a full scan, but it moves the filter out of Python and into one statement.
+**Still open:** SQL bounding-box prefilter before loading candidates (radius still applied in Python after fetch). Keep `tests/test_search_antibias.py` and related search tests green when that lands.
 
-**Grouped aggregate** (SQLAlchemy, reusable by both routes; put it in `search.py` next to `get_top_review`):
-
-```python
-from sqlalchemy import func
-
-def review_stats(db, business_ids):
-    """One statement: {business_id: (count, avg, latest_at)} for public reviews."""
-    if not business_ids:
-        return {}
-    rows = (db.query(Review.business_id,
-                     func.count(Review.id),
-                     func.avg(Review.rating),
-                     func.max(Review.created_at))
-              .filter(Review.business_id.in_(business_ids), Review.is_public == True)
-              .group_by(Review.business_id)
-              .all())
-    return {bid: (n, avg, latest) for bid, n, avg, latest in rows}
-```
-
-Then in `search.py:113-151` read `stats.get(biz.id, (0, None, None))` instead of the three queries. `get_top_review` can be grouped the same way with a window function, or left as-is for only the `limit` rows that survive ranking (`:162`), which cuts it from N calls to at most 20.
-
-**Bounding-box prefilter** (before `query.all()` at `search.py:109` and `discover.py:294`). The two routes hold their coordinates differently: `search.py` filters on the raw `lat`/`lng` query parameters, but `discover()` resolves `?suburb=Bondi` into a `center` tuple while the raw `lat`/`lng` stay `None`. A prefilter keyed on the raw parameters would therefore be skipped for every normal suburb call and still load every active business. Use one helper and pass each route its own origin:
-
-```python
-def bbox_filter(query, origin_lat, origin_lng, radius_km):
-    if origin_lat is None or origin_lng is None:
-        return query
-    dlat = radius_km / 111.0
-    dlng = radius_km / (111.0 * max(0.1, math.cos(math.radians(origin_lat))))
-    # Today's loops keep businesses without coordinates (the haversine check is
-    # skipped when biz.lat/lng are missing: search.py:123-127, discover.py:294-317);
-    # a bare BETWEEN would evaluate false for NULL and silently drop them.
-    return query.filter(or_(Business.lat.is_(None), Business.lng.is_(None),
-                            and_(Business.lat.between(origin_lat - dlat, origin_lat + dlat),
-                                 Business.lng.between(origin_lng - dlng, origin_lng + dlng))))
-
-# search.py:109   — raw request coordinates
-query = bbox_filter(query, lat, lng, radius_km)
-# discover.py:294 — the resolved suburb centre, not the raw parameters
-query = bbox_filter(query, center[0] if center else lat, center[1] if center else lng, radius_km)
-```
-
-`test_search_query_count.py` must include a `/api/discover?suburb=Bondi` case that asserts the loaded row count is bounded by the box, not by the table size, and a case with one coordinate-less matching business that asserts it is still returned (same result set as today). Keep the exact haversine check after the prefilter (`search.py:125-127`). The box is a superset of the circle, so results do not change; only the rows loaded change.
-
-Effort M · Risk: the anti-bias ordering at `search.py:158` and `discover.py:320-324` must produce the same order for the same data; `tests/test_search_antibias.py` and `tests/test_search_voice.py` are the guards. `avg_rating` rounding (`:147`) must stay `round(x, 1)`.
-
-**Verify:** `cd "$LP/backend" && .venv/bin/python -m pytest -q tests/test_search_antibias.py tests/test_search_voice.py tests/test_discover_telemetry.py`. Add `tests/test_search_query_count.py` that attaches a SQLAlchemy `before_cursor_execute` listener to `models.engine`, runs one `/api/search?q=café&limit=5` call with 5 matching businesses and again with 40, and asserts the two statement counts are equal. Today the count rises by 3 per extra match (the count, avg and top-review queries at `:114-129`); after the fix only the per-result calls remain (`get_top_review` at `:129` and `resolve_card_url` at `:177`, both bounded by `limit`), so the count depends on `limit`, not on how many rows match.
+**Verify:** `cd "$LP/backend" && .venv/bin/python -m pytest -q tests/test_search_sql_budget.py tests/test_search_antibias.py`
 
 ### B-3. Shared contract fixture with HybridCard
 

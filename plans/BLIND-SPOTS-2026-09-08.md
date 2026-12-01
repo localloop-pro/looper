@@ -107,7 +107,7 @@ pin read returned a rejected row, so treat that as open.
   Dev sends reached the production receiver and stale rows stay until re-ingest.
 - **Why it matters:** every "View card" link from the voice brain is dead for the
   public.
-- **Detail that matters:** `resolve_card_url()` in `backend/routes/search.py`
+- **Detail that matters:** `card_urls()` in `backend/routes/search.py`
   prefers an active deal's `public_card_url` over the business `website`. Aesthete
   has the one active deal, so its localhost link comes from that deal, not the
   card. Re-sending the card alone will not fix it.
@@ -572,8 +572,8 @@ ever be written: with the guard live you get `403`; without it you get `422`
 from validation and the database is untouched.
 
 ```bash
-for path in reviews onboard pins; do
-  curl -s -o /dev/null -w "$path %{http_code}\n" -X POST "https://api.localloop.ai/api/$path" \
+for p in reviews onboard pins; do
+  curl -s -o /dev/null -w "$p %{http_code}\n" -X POST "https://api.localloop.ai/api/$p" \
     -H "Content-Type: application/json" -d '{}'
 done
 curl -s -o /dev/null -w "users %{http_code}\n" https://api.localloop.ai/api/users/1
