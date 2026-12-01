@@ -148,6 +148,10 @@ class CorrelationMiddleware:
             # for the static mount) — never the raw path or query, which can
             # carry free text.
             route = getattr(scope.get("route"), "path", None)
+            if route is None and scope.get("endpoint") is not None:
+                # FastAPI >= 0.16x no longer sets scope["route"] for mounts;
+                # the mount prefix is still left in root_path (e.g. "/web").
+                route = scope.get("root_path") or None
             emit({
                 "kind": "http",
                 "rid": request_id,
