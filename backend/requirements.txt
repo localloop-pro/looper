@@ -10,6 +10,12 @@ sqlalchemy==2.1.9
 pydantic==2.14.4
 python-dotenv==1.2.4
 starlette>=1.3.1
+# fastapi 0.165.x declares opentelemetry-api>=1.44.0 (no upper bound) and calls
+# opentelemetry._logs.get_logger(name, version, provider, ...) on EVERY request.
+# opentelemetry-api 1.46.0 made version keyword-only -> TypeError -> every
+# request 500s, so the image never turns healthy. Cap below 1.46 until fastapi
+# ships a fix (0.165.1 is still broken).
+opentelemetry-api>=1.44.0,<1.46
 
 # HTTP client (runtime): services/kaspa_identity.py, services/facebook_pipeline.py
 httpx==0.29.0
