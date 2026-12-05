@@ -59,7 +59,8 @@ app.include_router(users.router)
 app.include_router(search.router)
 app.include_router(map.router)
 app.include_router(reviews.router)
-app.include_router(ingest.router)
+# Internal HybridCard bridge receivers: keep them off the public API docs (looper#250).
+app.include_router(ingest.router, include_in_schema=False)
 app.include_router(discover.router)
 app.include_router(identity.router)
 
