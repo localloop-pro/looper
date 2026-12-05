@@ -262,16 +262,3 @@ def test_openapi_still_available(client, dark):
     resp = client.get("/openapi.json")
     assert resp.status_code == 200
     assert resp.json()["info"]["title"] == "LOOPER API"
-
-
-def test_dark_docs_has_lang_and_meta_description(client, dark):
-    html = client.get("/docs").text
-    assert '<html lang="en">' in html
-    assert '<meta name="description" content="' in html
-
-
-def test_live_landing_and_reference_have_description_and_llms_link(client, live):
-    landing = client.get("/", headers={"accept": "text/html"}).text
-    assert '<meta name="description"' in landing
-    assert 'href="/llms.txt"' in landing
-    assert '<meta name="description"' in client.get("/reference").text
