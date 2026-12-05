@@ -1,0 +1,24 @@
+# Read-only production drift check (looper#248). Fails when the live API's
+# /openapi.json paths differ from main. Only GET requests, no secrets, no
+# write scopes. Rollback: delete this file.
+name: Production drift
+
+on:
+  schedule:
+    - cron: "17 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r backend/requirements.txt
+      - run: python3 scripts/prod_drift_check.py --base-url https://api.localloop.ai
