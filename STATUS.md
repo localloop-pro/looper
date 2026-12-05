@@ -58,14 +58,14 @@ Bill runs these; agents never run them against production. From the repo root on
 CI recovery is merged (#96 / PR #100): an open `main is red` issue means the latest completed main-push CI run failed; its body/comments identify jobs, commit, merged PR and run. Fix the failure with a normal small PR and keep every gate intact. A fully green main run comments “green again at <sha>” and closes it automatically; cancelled/skipped runs cannot close it. [Run/verify steps](docs/MAIN-RED-RUNBOOK.md).
 
 ## Issue #121 selection repair (2026-10-26)
-- Implemented eligible-candidate filtering and review/proximity ranking before
+- Merged (PR #122): eligible-candidate filtering and review/proximity ranking before
   limiting `/api/businesses`; zero coordinates/distances and deterministic ID
   ties covered by disposable SQLite regressions. Response schema unchanged.
 - Local validation: backend 780 passed / 1 skipped; web/Worker tests, Playwright
   smoke, Electron typecheck/build and 57 tests passed. Independent static
   adversarial review: PASS, no blockers. Exact commit evidence is in the PR; CI and
   independent fresh-session QA remain separate gates before manager merge.
-- No production access or deployment. Next: PR QA/CI, then owner deployment.
+- No production access or deployment; owner redeploy and probe remain **unverified (owner probe needed)**.
 
 ## One thing being built
 - Teardown content and docs cleanup issues from the 2026-12-06 review ([playbook](docs/AGENT-PLAYBOOK-TEARDOWN.md), merged PR #246); this STATUS refresh is #252.
