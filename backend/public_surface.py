@@ -15,11 +15,6 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 # Exact key order of today's public root JSON (frozen for HybridCard / probes).
 ROOT_JSON_KEYS = ("name", "version", "status", "docs", "organization_identity")
 
-DOCS_META_DESCRIPTION = (
-    '<meta name="description" content="Swagger UI for the LOOPER API: '
-    'LocalLoop community search and business endpoints."/>'
-)
-
 VARY_NEGOTIATED = "Accept, Origin"
 
 
@@ -112,7 +107,6 @@ def _root_html() -> str:
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title>LOOPER API</title>
-  <meta name="description" content="LOOPER API: LocalLoop community search for real local businesses, answered from reviews, recency and proximity."/>
   <style>
     :root { color-scheme: light; --ink:#1a1f16; --muted:#5c664f; --bg:#f3f6ef; --line:#d5ddd0; --accent:#2f5d3a; }
     body { margin:0; font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
@@ -155,7 +149,6 @@ def _reference_html() -> str:
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title>LOOPER API reference</title>
-  <meta name="description" content="Interactive reference for the LOOPER API: businesses, search, reviews and map pins."/>
   <style>body{margin:0}</style>
 </head>
 <body>
@@ -246,14 +239,10 @@ def register_public_surface(app: FastAPI) -> None:
     def docs():
         if frontdoor_live():
             return RedirectResponse(url="/reference", status_code=301)
-        swagger = get_swagger_ui_html(
+        return get_swagger_ui_html(
             openapi_url=app.openapi_url or "/openapi.json",
             title=f"{app.title} - Swagger UI",
         )
-        html = swagger.body.decode("utf-8").replace(
-            "<html>", '<html lang="en">', 1
-        ).replace("<head>", "<head>\n    " + DOCS_META_DESCRIPTION, 1)
-        return HTMLResponse(content=html)
 
     @app.get("/reference", include_in_schema=False)
     @app.head("/reference", include_in_schema=False)
