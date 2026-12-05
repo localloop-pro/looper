@@ -31,10 +31,16 @@ function businessesTable(results) {
   return ["| # | Business | Category | Community |", "|---|---|---|---|", ...rows].join("\n");
 }
 
-function createLocalLoopApi({ baseUrl, fetchImpl = globalThis.fetch, timeoutMs = 10000, log = console.log, now = () => performance.now() }) {
+function bridgeSignHeaders(secret, keyId = "hc-1", atMs = Date.now()) {
+  const ts = String(atMs);
+  const mac = crypto.createHmac("sha256", secret).update(`${ts}.`).digest("hex");
+  return { "X-HC-Signature": `sha256=${mac}`, "X-HC-Key-Id": keyId, "X-HC-Timestamp": ts };
+}
+
+function createLocalLoopApi({ baseUrl, fetchImpl = globalThis.fetch, timeoutMs = 10000, log = console.log, now = () => performance.now(), ingestSecret = process.env.HYBRIDCARD_INGEST_SECRET || "" }) {
   let origin;
   try { origin = validatedBaseUrl(baseUrl); } catch {}
-  async function request(path, params) {
+  async function request(path, params, extraHeaders) {
     const operation = path === "/api/ingest/status" ? "bridgeStatus" : path.split("/").pop();
     const rid = (`lb-${crypto.randomUUID()}`).slice(0, 128);
     const started = now();
@@ -51,7 +57,7 @@ function createLocalLoopApi({ baseUrl, fetchImpl = globalThis.fetch, timeoutMs =
         timer = setTimeout(() => reject({ name: "TimeoutError" }), timeoutMs);
       });
       const result = await Promise.race([(async () => {
-        const response = await fetchImpl(url, { method: "GET", redirect: "error", headers: { Accept: "application/json", "X-Request-ID": rid }, signal: controller.signal });
+        const response = await fetchImpl(url, { method: "GET", redirect: "error", headers: { Accept: "application/json", "X-Request-ID": rid, ...(extraHeaders || {}) }, signal: controller.signal });
         status = response.status;
         // Only known cache tokens may enter logs; an upstream header is untrusted.
         const header = response.headers?.get("x-looper-cache") ?? null;
@@ -156,7 +162,10 @@ function createLocalLoopApi({ baseUrl, fetchImpl = globalThis.fetch, timeoutMs =
 
   async function localloopBridgeStatus() {
     try {
-      const reply = await request("/api/ingest/status");
+      if (!String(ingestSecret || "").trim()) {
+        return { ok: false, missingEnv: "HYBRIDCARD_INGEST_SECRET", error: "missing_bridge_secret", message: "Set HYBRIDCARD_INGEST_SECRET (same as the API server) to read bridge status." };
+      }
+      const reply = await request("/api/ingest/status", null, bridgeSignHeaders(String(ingestSecret).trim()));
       if (!reply.ok) return reply;
       const { data, timing } = reply;
       const counts = data.counts || {};
