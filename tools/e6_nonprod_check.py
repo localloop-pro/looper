@@ -148,7 +148,8 @@ def phase_contract(base, secret, checks):
                s == 200 and hits and hits[0].get("card_url") == card_url,
                {"status": s, "hits": len(hits)})
 
-    s, _, status_body, _ = http("GET", f"{base}/api/ingest/status")
+    s, _, status_body, _ = http("GET", f"{base}/api/ingest/status",
+                                headers=sign(b"", secret))
     recent = (status_body or {}).get("recent_events", [])
     checks.add("contract", "ingest status exposes no payload bodies",
                s == 200 and recent and all(set(e) <= {"event_id", "event_type", "status",

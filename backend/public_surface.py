@@ -199,7 +199,7 @@ This API is JSON-first. Partners should call /api/* with application/json (or no
 ## Notes
 
 - Never rank by payment or discount; results are review / recency / proximity only.
-- Bridge ingest and write paths require signed headers; public writes stay locked.
+- Bridge ingest (POST and GET /api/ingest/status) requires X-HC-* signed headers; public writes stay locked.
 """
 
 

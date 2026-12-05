@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { createLocalLoopApi } = require('../localloop-api.cjs');
 const rows = [{ name: 'Private Cafe', category: 'food' }, { name: 'Second' }];
 function client(options = {}) {
-  return createLocalLoopApi({ baseUrl: 'http://localhost:8010', log: () => {}, fetchImpl: async () => new Response(JSON.stringify({ results: rows, message: 'Found', count: 2, counts: { total_events: 3 } }), { headers: { 'x-looper-cache': 'MISS' } }), ...options });
+  return createLocalLoopApi({ baseUrl: 'http://localhost:8010', ingestSecret: 'test-secret', log: () => {}, fetchImpl: async () => new Response(JSON.stringify({ results: rows, message: 'Found', count: 2, counts: { total_events: 3 } }), { headers: { 'x-looper-cache': 'MISS' } }), ...options });
 }
 test('success preserves order and sends opaque request id and safe fetch options', async () => {
   let init;
@@ -62,6 +62,15 @@ test('one privacy-safe log line for success, failure, timeout and invalid base',
     // The rid is a random UUID that can contain "-33"; check everything else.
     assert.doesNotMatch(logs[0].replace(/ rid=\S+$/, ''), /q=|Private Cafe|https?:|secret|-33/);
   }
+});
+test('bridge status requires ingest secret and signs the GET', async () => {
+  let headers;
+  const unsigned = createLocalLoopApi({ baseUrl: 'http://localhost:8010', ingestSecret: '', log: () => {}, fetchImpl: () => { throw Error('must not fetch'); } });
+  assert.equal((await unsigned.bridgeStatus()).error, 'missing_bridge_secret');
+  await client({ fetchImpl: async (_, init) => { headers = init.headers; return new Response(JSON.stringify({ counts: { total_events: 3 }, recent_events: [] })); } }).bridgeStatus();
+  assert.match(headers['X-HC-Signature'], /^sha256=[0-9a-f]{64}$/);
+  assert.equal(headers['X-HC-Key-Id'], 'hc-1');
+  assert.match(headers['X-HC-Timestamp'], /^\d+$/);
 });
 test('other success shapes remain available and network/JSON errors are fixed', async () => {
   assert.equal((await client().discover({ suburb: 'Bondi' })).ok, true);

@@ -320,8 +320,13 @@ def test_preflight_untouched(client, db, cache_on, monkeypatch):
 
 @pytest.mark.parametrize("path", ["/api/reviews/1", "/api/ingest/status", "/health"])
 def test_private_and_operational_reads_are_no_store(client, db, cache_on, path):
-    first = client.get(path)
-    second = client.get(path)
+    if path == "/api/ingest/status":
+        from tests.conftest import signed_get
+        first = signed_get(client, path)
+        second = signed_get(client, path)
+    else:
+        first = client.get(path)
+        second = client.get(path)
     assert first.headers["cache-control"] == "no-store"
     assert "x-looper-cache" not in second.headers
 
