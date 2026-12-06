@@ -341,6 +341,7 @@ def _message(q: str, category: str | None, ranked: list, radius_km: float,
     """Neutral, plain-text answer (the #37 contract: renderers may insert it
     as text). Describes the real sort order and never invites an action
     that needs LOOPER_PUBLIC_WRITES (POST onboard/reviews/pins 403 by default)."""
+    category = " ".join(category.split()) if category else ""
     kind = f"{category} " if category else ""
     if not ranked:
         where = f"within {_km(widened_to_km)} km" if widened_to_km else "near here"
