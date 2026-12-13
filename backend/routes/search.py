@@ -222,7 +222,10 @@ def search_businesses(
         conditions.append(func.fold_accents(Business.suburb).like(pattern))
         conditions.append(func.fold_accents(Business.description).like(pattern))
 
-    query = query.filter(or_(*conditions))
+    # No tokens -> no text filter (an empty or_() was a silent no-op, and is
+    # deprecated in SQLAlchemy 2.1).
+    if conditions:
+        query = query.filter(or_(*conditions))
 
     businesses = query.all()
 
@@ -338,6 +341,7 @@ def _message(q: str, category: str | None, ranked: list, radius_km: float,
     """Neutral, plain-text answer (the #37 contract: renderers may insert it
     as text). Describes the real sort order and never invites an action
     that needs LOOPER_PUBLIC_WRITES (POST onboard/reviews/pins 403 by default)."""
+    category = " ".join(category.split()) if category else ""
     kind = f"{category} " if category else ""
     if not ranked:
         where = f"within {_km(widened_to_km)} km" if widened_to_km else "near here"

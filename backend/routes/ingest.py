@@ -318,10 +318,21 @@ async def ingest_hybridcard_card(
     return _trace_result("hybridcard-card", event_type, payload.eventId, sender_ts, result)
 
 
+def _verify_status_signature(request: Request) -> None:
+    """Same X-HC-* HMAC contract as POST ingest, over an empty body (looper#263)."""
+    try:
+        bridge_hmac.verify(b"", request.headers)
+    except BridgeAuthError:
+        emit_bridge(receiver="ingest-status", outcome="unauthorized")
+        raise HTTPException(status_code=401, detail="invalid signature")
+
+
 @router.get("/status")
-def ingest_status(db: Session = Depends(get_db)):
+def ingest_status(request: Request, db: Session = Depends(get_db)):
     """Read-only bridge cockpit (F4.3): last 20 events + counts by status
-    and type. Public-safe — no payload bodies, aggregate counts only."""
+    and type. Operator-only — X-HC-* HMAC over an empty body; no payload
+    bodies in the response, aggregate counts only."""
+    _verify_status_signature(request)
     from sqlalchemy import func as sa_func
 
     recent = (db.query(BridgeEvent)

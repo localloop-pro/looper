@@ -1,6 +1,6 @@
 # Looper status
 
-Updated 2026-10-03 (GitHub status refreshed for Monday 2026-10-05); review every Monday. Single status file (#69); feature definitions: [bridge plan](plans/IMPLEMENTATION_PLAN.md).
+Updated 2026-12-06 (from merged PRs through #256); next review Monday 2026-12-07 and every Monday after. Single status file (#69); feature definitions: [bridge plan](plans/IMPLEMENTATION_PLAN.md).
 
 ## What is live
 - Historical evidence records API/map wiring and bridge receipts on 2026-09-08 ([audit](plans/BLIND-SPOTS-2026-09-08.md) §§5, 8; merged PR #14). Current production: **unverified (owner probe needed)**; no production probes in this update.
@@ -12,7 +12,9 @@ Updated 2026-10-03 (GitHub status refreshed for Monday 2026-10-05); review every
 - No-access-log image fix is merged (#62 / PR #65; [trace tests](backend/tests/test_correlation_trace.py)); Bill's Coolify redeploy is pending ([E6 gate](docs/E6-RELEASE-GATE.md) §1).
 - Deployed commit marker is merged (#86 / PR #91); Bill must enable Coolify **Include Source Commit in Build** and redeploy to bake the marker into the image ([owner steps](docs/BACKEND-COMMIT-MARKER.md)). Production **unverified (owner probe needed)**.
 - Bad coordinates on public reads now return 422 in code (#95 / merged PR #97); Bill must redeploy Coolify before verifying the production behavior.
-- Origin lock is proposed in open #28 / PR #47, still **not merged** on 2026-10-03; merge, owner secret setup/deploy and verification must precede trusting client-IP headers.
+- Origin lock is merged (#28 / PR #110, 2026-10-08), dark until `LOOPER_ORIGIN_KEY` is set; owner secret setup, deploy and verification are **unverified (owner probe needed)** and must precede trusting client-IP headers. Forwarded-header trust in production is narrowed (merged PR #131).
+- Public API front door shipped dark (merged PR #130); `LOOPER_FRONTDOOR_LIVE` stays off until Bill verifies it on Coolify. **Unverified (owner probe needed)**.
+- Merged since 2026-10-03, all code-only until Bill redeploys (production **unverified (owner probe needed)**): read performance batching (PR #35), plain-text search contract (PR #43), read-only identity check (PR #15), owner-verified CSV import ([runbook](docs/RUNBOOK-IMPORT-BUSINESSES.md), PR #103), Docker image smoke in CI (PR #92), required Jarvis smoke (PR #90), review/pin/search input bounds (PRs #108, #138, #172, #178) and reviewer first names hidden on public reads (PR #136).
 - Worker correlation change is merged (PR #21 / #17); owner deploy remains gated by the E6 requirements recorded in closed #20. [Deploy/rollback runbook](docs/WORKER-DEPLOY-RUNBOOK.md) merged in PR #61; agents dry-run only.
 - Monday checklist (#98 / PR #99) and CI recovery (#96 / PR #100) are merged; owner-run documentation and GitHub automation need no application redeploy.
 - TypeDB and news-audio code merged in PR #5; production service/cron, TTS-cost approval and acceptance remain owner-gated ([deploy checklist](plans/features/10-deploy.md), [news checklist](plans/features/07-news-audio.md)).
@@ -56,18 +58,18 @@ Bill runs these; agents never run them against production. From the repo root on
 CI recovery is merged (#96 / PR #100): an open `main is red` issue means the latest completed main-push CI run failed; its body/comments identify jobs, commit, merged PR and run. Fix the failure with a normal small PR and keep every gate intact. A fully green main run comments “green again at <sha>” and closes it automatically; cancelled/skipped runs cannot close it. [Run/verify steps](docs/MAIN-RED-RUNBOOK.md).
 
 ## Issue #121 selection repair (2026-10-26)
-- Implemented eligible-candidate filtering and review/proximity ranking before
+- Merged (PR #122): eligible-candidate filtering and review/proximity ranking before
   limiting `/api/businesses`; zero coordinates/distances and deterministic ID
   ties covered by disposable SQLite regressions. Response schema unchanged.
 - Local validation: backend 780 passed / 1 skipped; web/Worker tests, Playwright
   smoke, Electron typecheck/build and 57 tests passed. Independent static
   adversarial review: PASS, no blockers. Exact commit evidence is in the PR; CI and
   independent fresh-session QA remain separate gates before manager merge.
-- No production access or deployment. Next: PR QA/CI, then owner deployment.
+- No production access or deployment; owner redeploy and probe remain **unverified (owner probe needed)**.
 
 ## One thing being built
-- Open PRs checked on 2026-10-03: origin lock (#28 / PR #47), read performance (#30 / PR #35), plain-text search contract (#37 / PR #43), skills registry (#71 / PR #80), demo chip/deep-link fix (#70 / PR #81), read-only identity (PR #15), and Option A record + existing 422/no-write partnership guard (PR #25; HybridCard sender side done in hybridcard-v2 PR #257).
-- Other open work: owner-verified CSV import (#74), skills layout owner answers (#79), and first five skills candidates (#89).
+- Teardown content and docs cleanup issues from the 2026-12-06 review ([playbook](docs/AGENT-PLAYBOOK-TEARDOWN.md), merged PR #246); this STATUS refresh is #252.
+- Feature work stays frozen until ten strangers complete the loop (see below).
 
 ## Blocked and on whom
 - E6 follow-up #20 is closed, but its documented gates remain waiting: open LocalLoop E1 ADR (localloop.pro-main#100) and correlation (localloop.pro-main#101/#102), open HybridCard outbox tracing (hybridcard-v2#62), and Bill/devops naming staging, deploying the Worker and signing off ([E6 blockers](docs/E6-RELEASE-GATE.md)).
