@@ -137,7 +137,8 @@ class TestIngestStatus:
                            payload="{}", status="processed",
                            received_at=datetime.now(timezone.utc)))
         db.commit()
-        resp = client.get("/api/ingest/status")
+        from tests.conftest import signed_get
+        resp = signed_get(client, "/api/ingest/status")
         assert resp.status_code == 200
         body = resp.json()
         assert body["counts"]["total_events"] == 2
@@ -148,6 +149,7 @@ class TestIngestStatus:
         assert all("payload" not in e for e in body["recent_events"])
 
     def test_status_empty_db(self, client, db):
-        resp = client.get("/api/ingest/status")
+        from tests.conftest import signed_get
+        resp = signed_get(client, "/api/ingest/status")
         assert resp.status_code == 200
         assert resp.json()["counts"]["total_events"] == 0

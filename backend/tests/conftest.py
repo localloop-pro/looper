@@ -79,3 +79,15 @@ def signed_post(client, path, payload: dict, *, secret="test-secret", key_id="hc
     body = raw if not tamper else raw + b" "
     return client.post(path, content=body,
                        headers={**headers, "Content-Type": "application/json"})
+
+
+def signed_get(client, path, *, secret="test-secret", key_id="hc-1", ts_offset_ms=0,
+               extra_headers=None, drop_headers=()):
+    """GET with X-HC-* headers signed over an empty body (ingest status cockpit)."""
+    ts = int(time.time() * 1000) + ts_offset_ms
+    headers = bridge_hmac.sign(b"", secret, key_id, ts)
+    if extra_headers:
+        headers.update(extra_headers)
+    for h in drop_headers:
+        headers.pop(h, None)
+    return client.get(path, headers=headers)

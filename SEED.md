@@ -41,9 +41,9 @@ bot + FastAPI search backend). Owner: Bill / QikFlo Pty Ltd. This repo is the
   one file per PR in the folder). `.SEED/gotchas.md` — never repeat.
 - `docs/LEARNINGS.md` + `docs/learnings/` — one lesson per merged PR (new
   entries: one file per PR in the folder, `<issue>-<short-slug>.md`).
-- Frozen upstream contracts (live in new-card repo, copies referenced):
-  `planning/BRIDGE-CONTRACT-v1.md`, `planning/LOCALLOOP-BOT-GATEWAY-CONTRACT-v1.md`,
-  `planning/TYPEDB-GEO-HIERARCHY-SPEC.md`.
+- Frozen upstream contracts (canonical copies in HybridCard; index in this repo):
+  `docs/CROSS-REPO-CONTRACTS.md` (BRIDGE-CONTRACT-v1, LOCALLOOP-BOT-GATEWAY-CONTRACT-v1,
+  TYPEDB-GEO-HIERARCHY-SPEC — live paths in the sender repo).
 
 ## Sites
 

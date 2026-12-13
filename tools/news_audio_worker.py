@@ -14,7 +14,7 @@ Environment:
     NEWS_TTS_API_KEY       — API key for the TTS provider
     NEWS_AUDIO_BUCKET      — Supabase Storage bucket (default: news-audio)
     NEWS_AUDIO_VOICE       — OpenAI voice (default: alloy)
-    NEWS_MAX_CHARS         — truncate input to this many chars (default: 1800)
+    NEWS_MAX_CHARS         — truncate input to this many chars (default: 1200)
 
 Anti-bias / public-safe notes:
     - Audio content is derived from news_post.title + body only.
