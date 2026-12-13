@@ -48,7 +48,13 @@ export default {
       return jsonError(500, { ok: false, error: "ORIGIN unset" }, requestId);
     }
     const incoming = new URL(request.url);
-    const target = new URL(incoming.pathname + incoming.search, origin + "/");
+    // Concatenate, never resolve: a path like "//evil.example/x" would
+    // otherwise be read as a protocol-relative URL and leave the origin
+    // (SSRF) carrying the ORIGIN_KEY header.
+    const target = new URL(origin + incoming.pathname + incoming.search);
+    if (target.origin !== new URL(origin).origin) {
+      return jsonError(400, { ok: false, error: "bad_path" }, requestId);
+    }
     headers.delete("host");
     headers.set("x-forwarded-host", incoming.host);
     headers.set("x-forwarded-proto", incoming.protocol.replace(":", ""));
