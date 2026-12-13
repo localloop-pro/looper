@@ -110,6 +110,19 @@ def test_one_result_fails(target, capsys):
     assert status == 1 and "FAIL search: 1 results" in output
 
 
+def test_empty_database_is_not_ready(target, capsys):
+    target["results"].clear()
+    status, output = run(capsys)
+    assert status == 1 and "FAIL search: 0 results (expected at least 2)" in output
+    assert output.splitlines()[-1] == "NOT READY"
+
+
+def test_prod_drift_workflow_runs_loop_check():
+    text = (SCRIPT.parents[1] / ".github" / "workflows" / "prod-drift.yml").read_text()
+    assert "python3 scripts/loop_check.py --base-url https://api.localloop.ai" in text
+    assert "permissions:\n  contents: read" in text and "secrets" not in text.replace("no secrets", "")
+
+
 @pytest.mark.parametrize("head", [404, 500, "timeout"])
 def test_card_head_failure(target, capsys, head):
     target["head"] = head

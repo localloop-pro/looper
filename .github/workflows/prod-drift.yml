@@ -1,5 +1,6 @@
 # Read-only production drift check (looper#248). Fails when the live API's
-# /openapi.json paths differ from main. Only GET requests, no secrets, no
+# /openapi.json paths differ from main, or when scripts/loop_check.py says
+# NOT READY (e.g. "search: 0 results"). Only GET/HEAD requests, no secrets, no
 # write scopes. Rollback: delete this file.
 name: Production drift
 
@@ -22,3 +23,4 @@ jobs:
           python-version: "3.12"
       - run: pip install -r backend/requirements.txt
       - run: python3 scripts/prod_drift_check.py --base-url https://api.localloop.ai
+      - run: python3 scripts/loop_check.py --base-url https://api.localloop.ai
