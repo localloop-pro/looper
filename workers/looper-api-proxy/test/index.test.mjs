@@ -115,5 +115,21 @@ try {
   globalThis.fetch = realFetch;
 }
 
+// Security: "//host/path" must stay on the origin and never leak the key.
+{
+  let seenUrl = null;
+  globalThis.fetch = async (url) => {
+    seenUrl = String(url);
+    return new Response("{}", { status: 200 });
+  };
+  const res = await worker.fetch(
+    new Request("https://api.localloop.ai//evil.example/x?a=1"),
+    { ORIGIN: "http://origin.invalid", ORIGIN_KEY: "k" },
+  );
+  check("protocol-relative path stays on origin",
+    seenUrl === null || new URL(seenUrl).host === "origin.invalid",
+    `fetched ${seenUrl} (status ${res.status})`);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
