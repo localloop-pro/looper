@@ -16,6 +16,78 @@ Docker image at `/app/looper/backend/scripts/sqlite_backup.py`.
 
 ---
 
+## 0. Every redeploy: persistent volume check
+
+Do this **every time** you redeploy `looper-api`. Without a persistent volume
+at `/app/data`, a redeploy starts with an empty database (looper#280).
+
+### Before you redeploy
+
+**1. Check the volume.** In Coolify, open **looper-api → Persistent Storage**.
+There must be a volume with destination path `/app/data`. Then open
+**looper-api → Terminal** and paste:
+
+```bash
+grep -E ' /app/(data|backups) ' /proc/self/mountinfo
+```
+
+Expect two lines, one for `/app/data` and one for `/app/backups` (section 2a).
+Note the volume name in each line (the text around `volumes/.../_data`).
+
+**2. Back up and count.** In the same terminal:
+
+```bash
+python /app/looper/backend/scripts/sqlite_backup.py --out-dir /app/backups --keep 14 \
+  && python /app/looper/backend/scripts/weekly_numbers.py --db "$(ls -t /app/backups/looper-*.db | head -1)"
+```
+
+Expect `backup ok ...`, then a report. Write down the backup file name and, from
+the `Now:` lines, the **active businesses** and **active map pins** numbers.
+
+**If there is no `/app/data` line, do not redeploy yet.** The only copy of the
+data is inside the running container, and adding a volume mounts an empty one
+over it. Run step 2, then copy the backup off the container. On the server:
+
+```bash
+docker ps --format '{{.Names}}'     # find the looper-api container name
+mkdir -m 700 -p ~/looper-private
+docker cp <container name>:/app/backups/<backup file name> ~/looper-private/
+```
+
+That file holds names and mobiles (section 1). Then add the volume (name
+`looper-data`, destination `/app/data`), redeploy and restore (section 3).
+
+**3. Count from outside.** On your Mac, from the repo root (GET requests only):
+
+```bash
+curl -s "https://api.localloop.ai/api/businesses?limit=50" | python3 -c "import json,sys; print('businesses:', json.load(sys.stdin)['count'])"
+curl -s "https://api.localloop.ai/api/pins?limit=500" | python3 -c "import json,sys; print('pins:', json.load(sys.stdin)['count'])"
+python3 scripts/loop_check.py --base-url https://api.localloop.ai
+```
+
+Write down both numbers and whether the last line is `READY` or `NOT READY`.
+These counts stop at 50 businesses and 500 pins; step 2 has the full numbers.
+
+### After you redeploy
+
+Wait for Coolify to show **healthy**, then repeat steps 1, 2 and 3.
+
+- [ ] `/app/data` and `/app/backups` are mounted, with the same volume names.
+- [ ] Active businesses and active map pins match the "before" numbers. A small
+      change is fine only if you can explain it (a pin expired, or a HybridCard
+      event arrived).
+- [ ] `loop_check.py` is no worse than before.
+
+**If a count dropped to 0 or fell and you can't explain it:** stop, do not
+redeploy again, check the volume in step 1, and restore the "before" backup
+(section 3).
+
+If the counts were already `0` before, `0` afterwards proves nothing. Restore
+(section 3) or [import](RUNBOOK-IMPORT-BUSINESSES.md) first, then redeploy once
+more and check the numbers stay.
+
+---
+
 ## 1. Keep backups private
 
 Every backup is a full copy of the database. **It contains raw first names
