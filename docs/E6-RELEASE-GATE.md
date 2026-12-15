@@ -172,6 +172,25 @@ A release goes to the owner only when all of these are true:
    `thresholds final (E1 ADR)` check while the thresholds are provisional,
    so a green run on the placeholder numbers can't be taken as approval.
 
+### Every production redeploy: persistent volume check (owner only)
+
+Any redeploy of `looper-api`, including a rollback, is done only when all of
+these are ticked. Copy-paste steps:
+[backup runbook §0](RUNBOOK-BACKUP-RESTORE.md#0-every-redeploy-persistent-volume-check)
+(looper#280).
+
+- [ ] **Before:** looper-api mounts a persistent volume at `/app/data`, a fresh
+  backup says `backup ok`, and the business and pin counts are written down.
+- [ ] **After:** the same volume is mounted and the business and pin counts
+  match. A drop you can't explain fails the release: restore the backup.
+- [ ] **GET-only checks** run before and after, from the repo root. The counts
+  must be above 0 and `loop_check.py` no worse than before:
+
+```bash
+curl -s "https://api.localloop.ai/api/businesses?limit=3"
+python3 scripts/loop_check.py --base-url https://api.localloop.ai
+```
+
 ## 4. Feature flags and canary
 
 Every E-series change ships dark behind an env flag with a safe default:
