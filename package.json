@@ -1,0 +1,9 @@
+{
+  "name": "looper",
+  "private": true,
+  "description": "LOOPER monorepo — local dev entry runs the FastAPI backend (see README.md).",
+  "scripts": {
+    "dev": "npm run start",
+    "start": "cd backend && (test -d .venv || python3 -m venv .venv) && .venv/bin/pip install -q -r requirements.txt && LOOPER_PORT=8000 exec .venv/bin/python main.py"
+  }
+}
