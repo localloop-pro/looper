@@ -88,6 +88,8 @@ block counts. If it has no answer, the next block out is tried, and `found_in`
 says where the answer came from. The graph does this with a recursive function
 sent inside the query (`with fun`), so no "Bondi is in Australia" links are stored.
 
+Ask Looper gets this through `GET /api/search?ask=any bakeries near Bondi?`.
+
 To add a place, add a row to `data/suburbs.csv` (two councils: separate them with
 `;`) and re-run `seed_geo.py`.
 

@@ -49,6 +49,14 @@ radius, sorted exactly as before, and `message` says so in plain text
 C3, C3a, C3b, C4, C5 and C8 read only `results` and `message`, so they keep
 working unchanged; no caller has to read the new field.
 
+**`GET /api/search`, additive `ask` (Ask Looper places).** Optional, up to 200
+characters: the person's own words ("any bakeries near Bondi?"). When they name a
+place and a thing, the results come from that place, or from the next place out
+that has an answer (suburb, council, city, state, country), and the response adds
+`place` (`{level, name}`) and `found_in` (a list of the same). Without `ask`, or
+when no place answers, the request and response are exactly as before. A map that
+sends `ask` to an older Looper is safe: it is ignored.
+
 **Coordinate bounds on public reads (looper#95).** `/api/search`, `/api/businesses`, `/api/discover`, `/api/pins` and `/api/tourist-info` now answer 422 for a `lat`/`lng` that is not finite or outside -90..90 / -180..180 (and `/api/businesses` / `/api/pins` for `radius_km` outside >0..5000); the map and HybridCard only send real coordinates, so no caller changes.
 
 ### Looper routes with no caller in the other repos

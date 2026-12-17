@@ -147,6 +147,22 @@ def test_within_graph_matches_fallback_at_every_block(
         assert graph == fallback, name
 
 
+def test_ask_looper_answers_from_the_graph(client, db, brain_sync, monkeypatch, caplog):
+    from brain.full_sync import run_full_sync
+    from tests.test_within import seed_places
+
+    seed_places(db)
+    monkeypatch.setitem(__import__("sys").modules, "sync", brain_sync)
+    assert run_full_sync(os.environ["LOOPER_DB_URL"], os.environ["TYPEDB_ADDRESS"],
+                         os.environ["TYPEDB_DB"]) == 0
+    monkeypatch.setenv("TYPEDB_ENABLED", "true")
+    body = client.get("/api/search", params={
+        "q": "bakeries café restaurant food", "ask": "any bakeries near Bondi?"}).json()
+    assert [r["name"] for r in body["results"]] == ["Bronte Bakery"]
+    assert body["found_in"] == [{"level": "council", "name": "Waverley Council"}]
+    assert "graph engine failed" not in caplog.text
+
+
 def test_related_falls_back_for_a_business_the_graph_lacks(client, db, typedb_database):
     row = Business(name="New Café", category="café", lat=-33.8908, lng=151.2743, is_active=True)
     db.add(row)

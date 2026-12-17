@@ -16,6 +16,10 @@
   `located_in` links are stored. The rest comes from a recursive query-level
   function (`with fun`), recursing on its own argument first as TypeDB's
   optimisation guide recommends.
+- Ask Looper uses the same rule through `GET /api/search?ask=<own words>`. The
+  voice router's `q` has the place removed and the thing broadened ("bakeries" →
+  "café restaurant food"), so it cannot say what was asked or where. `ask` is
+  opt-in, is part of the cache key, and is never logged.
 - Paddington, Rose Bay and Vaucluse are each listed in two councils. A business
   there is found under both: we know its suburb, not its side of the boundary.
 - A business with no stated suburb counts as inside a suburb only within 3 km of

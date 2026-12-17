@@ -12,3 +12,9 @@ if _ROOT not in sys.path:
 
 from brain import categories, client as graph, places  # noqa: E402,F401
 from brain import sync as brain_sync  # noqa: E402,F401
+
+SEED_PREFIX = "seed:"  # brain/full_sync.py's graph id for a business with no card
+
+
+def graph_id(biz) -> str:
+    return biz.hybrid_card_id or f"{SEED_PREFIX}{biz.id}"

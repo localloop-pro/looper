@@ -24,23 +24,17 @@ from routes.discover import _SUBURB_BUFFER_KM, _graph_failure_summary
 from routes.search import (_NO_REVIEWS, card_urls, haversine_km,
                            review_stats, top_reviews)
 from schemas import SearchResult
-from services.graph import categories, graph
+from services.graph import SEED_PREFIX, categories, graph, graph_id
 
 router = APIRouter(prefix="/api", tags=["discover"])
 logger = logging.getLogger("looper.related")
 
-_SEED_PREFIX = "seed:"  # brain/full_sync.py's graph id for a business with no card
-
-
-def _graph_id(biz: Business) -> str:
-    return biz.hybrid_card_id or f"{_SEED_PREFIX}{biz.id}"
-
 
 def businesses_for(db: Session, graph_ids: set[str]) -> list[Business]:
     """The SQLite rows behind a set of graph ids."""
-    seed_ids = [int(i.removeprefix(_SEED_PREFIX)) for i in graph_ids
-                if i.startswith(_SEED_PREFIX) and i.removeprefix(_SEED_PREFIX).isdigit()]
-    card_ids = [i for i in graph_ids if not i.startswith(_SEED_PREFIX)]
+    seed_ids = [int(i.removeprefix(SEED_PREFIX)) for i in graph_ids
+                if i.startswith(SEED_PREFIX) and i.removeprefix(SEED_PREFIX).isdigit()]
+    card_ids = [i for i in graph_ids if not i.startswith(SEED_PREFIX)]
     return db.query(Business).filter(
         Business.id.in_(seed_ids) | Business.hybrid_card_id.in_(card_ids)).all()
 
@@ -82,7 +76,7 @@ def _graph_candidates(db: Session, source: Business, radius_km: float) -> list[B
     Raises if TypeDB fails or does not know this business yet.
     """
     start = (
-        f"match $b isa business_entity, has hybrid_card_id {graph.tql(_graph_id(source))}; "
+        f"match $b isa business_entity, has hybrid_card_id {graph.tql(graph_id(source))}; "
         "in_category (member: $b, category: $c); $c has category_name $cn; "
         "located_in (contained: $b, container: $s); "
     )
