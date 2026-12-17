@@ -1,7 +1,7 @@
 """Seed TypeDB with the LOOPER geo hierarchy.
 
 Reads brain/data/suburbs.csv and inserts (idempotently):
-  World → Country → State → City → Suburb chain with located_in relations.
+  World → Country → State → City / Council → Suburb chain with located_in relations.
   Nearby relations (≤ NEARBY_KM) between all suburb pairs.
 
 Safe to re-run: checks entity existence before inserting.
@@ -25,6 +25,7 @@ _ROOT = str(Path(__file__).resolve().parent.parent)
 if _ROOT not in sys.path:
     sys.path.append(_ROOT)
 
+from brain import places  # noqa: E402
 from brain.client import open_driver, query_rows, tql  # noqa: E402
 
 DATA_FILE = Path(__file__).parent / "data" / "suburbs.csv"
@@ -96,18 +97,14 @@ def seed(host: str, db_name: str) -> None:
         inserts_made = 0
         with driver.transaction(db_name, TransactionType.WRITE) as tx:
             existing = {kind: _names(tx, kind)
-                        for kind in ("world", "country", "state", "city", "suburb")}
+                        for kind in ("world", *places.LEVELS)}
 
-            def add(kind: str, name: str, attrs: str = "", parent: tuple[str, str] | None = None):
+            def add(kind: str, name: str, attrs: str = ""):
                 nonlocal inserts_made
                 if name in existing[kind]:
                     return
-                match = link = ""
-                if parent:
-                    match = f"match $p isa {parent[0]}, has name {tql(parent[1])}; "
-                    link = " located_in (contained: $x, container: $p);"
-                tx.query(f"{match}insert $x isa {kind}, has name {tql(name)}, "
-                         f"has slug {tql(_slugify(name))}{attrs};{link}").resolve()
+                tx.query(f"insert $x isa {kind}, has name {tql(name)}, "
+                         f"has slug {tql(_slugify(name))}{attrs};").resolve()
                 existing[kind].add(name)
                 inserts_made += 1
 
@@ -115,12 +112,24 @@ def seed(host: str, db_name: str) -> None:
             for row in rows:
                 point = f", has latitude {row.lat}, has longitude {row.lng}"
                 add("country", row.country,
-                    ', has country_code "AU", has latitude -25.0, has longitude 133.0',
-                    ("world", "Earth"))
-                add("state", row.state, "", ("country", row.country))
-                add("city", row.city, point, ("state", row.state))
-                add("suburb", row.name, f", has postcode {tql(row.postcode)}{point}",
-                    ("city", row.city))
+                    ', has country_code "AU", has latitude -25.0, has longitude 133.0')
+                add("city", row.city, point)
+                add("suburb", row.name, f", has postcode {tql(row.postcode)}{point}")
+            for kind, name in places.parents():  # councils and states
+                add(kind, name)
+
+            links = {(block, up) for block, ups in places.parents().items() for up in ups}
+            links |= {(block, ("world", "Earth"))
+                      for block in places.parents() if block[0] == "country"}
+            linked = {((ka, a), (kb, b)) for ka, a, kb, b in query_rows(
+                tx, "match located_in (contained: $a, container: $b); "
+                    "$a isa! $ka, has name $na; $b isa! $kb, has name $nb; "
+                    "$a isa geo_region;", "ka", "na", "kb", "nb")}
+            for (kind, name), (up_kind, up_name) in sorted(links - linked):
+                tx.query(f"match $x isa {kind}, has name {tql(name)}; "
+                         f"$p isa {up_kind}, has name {tql(up_name)}; "
+                         f"insert located_in (contained: $x, container: $p);").resolve()
+                inserts_made += 1
             tx.commit()
         print(f"  geo chain: {inserts_made} inserts (0 if all existed)")
 

@@ -23,6 +23,9 @@ class _NewCell:
     def __init__(self, v):
         self._v = v
 
+    def is_type(self):
+        return False
+
     def get_value(self):
         return self._v
 

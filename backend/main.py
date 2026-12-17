@@ -12,7 +12,7 @@ from services.correlation import CorrelationMiddleware
 from services.cors_policy import cors_options
 from services.edge_boundary import PublicReadBoundary
 from services.origin_guard import OriginKeyGuard
-from routes import users, search, map, reviews, ingest, discover, identity, related
+from routes import users, search, map, reviews, ingest, discover, identity, related, within
 
 # Initialize DB tables
 init_db()
@@ -63,6 +63,7 @@ app.include_router(reviews.router)
 app.include_router(ingest.router, include_in_schema=False)
 app.include_router(discover.router)
 app.include_router(related.router)
+app.include_router(within.router)
 app.include_router(identity.router)
 
 # Front door: /, /docs, and (when LOOPER_FRONTDOOR_LIVE) /reference + crawler files.

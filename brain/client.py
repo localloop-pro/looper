@@ -85,9 +85,13 @@ def tql(value: str) -> str:
 
 
 def query_rows(tx, query: str, *names: str) -> list[tuple]:
-    """Run a match query and return the named attribute values, row by row."""
+    """Run a match query and return the named values, row by row: an attribute's
+    value, or a type's name (for `isa! $kind`)."""
+    def plain(concept):
+        return concept.get_label() if concept.is_type() else concept.get_value()
+
     return [
-        tuple(row.get(name).get_value() for name in names)
+        tuple(plain(row.get(name)) for name in names)
         for row in tx.query(query).resolve().as_concept_rows()
     ]
 

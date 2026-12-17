@@ -11,5 +11,14 @@
 - SQLite applies the same rule as a fallback, so both engines agree. The graph
   is worth running once it holds links SQLite does not (franchises, service
   areas); until then `TYPEDB_ENABLED` stays `false`.
+- `GET /api/within` answers from any block (suburb < council < city < state <
+  country), widening outward until something is found. Only direct
+  `located_in` links are stored. The rest comes from a recursive query-level
+  function (`with fun`), recursing on its own argument first as TypeDB's
+  optimisation guide recommends.
+- Paddington, Rose Bay and Vaucluse are each listed in two councils. A business
+  there is found under both: we know its suburb, not its side of the boundary.
+- A business with no stated suburb counts as inside a suburb only within 3 km of
+  its centre, so a far-off business is never claimed for a council we list.
 - In TypeDB 3.11.5, `$t is $s` inside an `or` fails with planner error QPL1.
   Compare names instead.

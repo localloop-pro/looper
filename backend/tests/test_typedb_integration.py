@@ -125,6 +125,28 @@ def test_related_graph_matches_fallback(client, db, brain_sync, monkeypatch, tmp
     assert [r["name"] for r in graph["results"]] == ["Same Suburb Bakery", "Next Suburb Gym"]
 
 
+@pytest.mark.parametrize("category", [None, "café", "bakery", "vet", "nothing like this"])
+def test_within_graph_matches_fallback_at_every_block(
+    client, db, brain_sync, monkeypatch, category
+):
+    from brain import places
+    from brain.full_sync import run_full_sync
+    from tests.test_within import seed_places
+
+    seed_places(db)
+    monkeypatch.setitem(__import__("sys").modules, "sync", brain_sync)
+    assert run_full_sync(os.environ["LOOPER_DB_URL"], os.environ["TYPEDB_ADDRESS"],
+                         os.environ["TYPEDB_DB"]) == 0
+    for _, name in places.parents():
+        params = {"place": name, **({"category": category} if category else {})}
+        monkeypatch.setenv("TYPEDB_ENABLED", "true")
+        graph = client.get("/api/within", params=params).json()
+        monkeypatch.setenv("TYPEDB_ENABLED", "false")
+        fallback = client.get("/api/within", params=params).json()
+        assert (graph.pop("engine"), fallback.pop("engine")) == ("graph", "fallback"), name
+        assert graph == fallback, name
+
+
 def test_related_falls_back_for_a_business_the_graph_lacks(client, db, typedb_database):
     row = Business(name="New Café", category="café", lat=-33.8908, lng=151.2743, is_active=True)
     db.add(row)

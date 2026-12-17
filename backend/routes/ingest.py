@@ -42,6 +42,7 @@ def _brain_sync(
     sub_type: str | None = None,
     skip_archetype: bool = False,
     slug: str | None = None,
+    suburb: str | None = None,
 ) -> None:
     """Fire-and-forget TypeDB sync (F2.2).  Never raises.
 
@@ -69,6 +70,7 @@ def _brain_sync(
             sub_type=sub_type,
             slug=slug,
             skip_archetype=skip_archetype,
+            suburb=suburb,
         )
     except Exception as exc:
         # additive: TypeDB never blocks ingest. One public-safe line (class
@@ -267,7 +269,7 @@ async def ingest_hybridcard_deal(
             _brain_sync,
             biz.hybrid_card_id, biz.name or "", biz.category or "other",
             biz.lat, biz.lng, bool(biz.is_active),
-            None, payload.sub_type, True,
+            None, payload.sub_type, True, suburb=biz.suburb,
         )
     return _trace_result("hybridcard-deal", event_type, payload.eventId, sender_ts, result)
 
@@ -313,7 +315,7 @@ async def ingest_hybridcard_card(
             _brain_sync,
             biz.hybrid_card_id, biz.name or "", biz.category or "other",
             biz.lat, biz.lng, bool(biz.is_active),
-            payload.archetype, payload.sub_type, False, payload.slug,
+            payload.archetype, payload.sub_type, False, payload.slug, biz.suburb,
         )
     return _trace_result("hybridcard-card", event_type, payload.eventId, sender_ts, result)
 

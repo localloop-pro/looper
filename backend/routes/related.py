@@ -12,6 +12,7 @@ place suit each other. Order is review count, review recency, then proximity —
 never discount, source, tier, or any paid signal.
 """
 import logging
+import math
 import os
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -33,6 +34,46 @@ _SEED_PREFIX = "seed:"  # brain/full_sync.py's graph id for a business with no c
 
 def _graph_id(biz: Business) -> str:
     return biz.hybrid_card_id or f"{_SEED_PREFIX}{biz.id}"
+
+
+def businesses_for(db: Session, graph_ids: set[str]) -> list[Business]:
+    """The SQLite rows behind a set of graph ids."""
+    seed_ids = [int(i.removeprefix(_SEED_PREFIX)) for i in graph_ids
+                if i.startswith(_SEED_PREFIX) and i.removeprefix(_SEED_PREFIX).isdigit()]
+    card_ids = [i for i in graph_ids if not i.startswith(_SEED_PREFIX)]
+    return db.query(Business).filter(
+        Business.id.in_(seed_ids) | Business.hybrid_card_id.in_(card_ids)).all()
+
+
+def ranked_results(db: Session, found: list[tuple[Business, float | None]],
+                   limit: int) -> list[SearchResult]:
+    """Review count, then review recency, then proximity. Nothing else."""
+    stats = review_stats(db, [biz.id for biz, _ in found])
+
+    def rank(item):
+        biz, distance = item
+        count, _, latest = stats.get(biz.id, _NO_REVIEWS)
+        return (-count, -(latest.timestamp() if latest else 0),
+                math.inf if distance is None else distance, biz.id)
+
+    page = sorted(found, key=rank)[:limit]
+    businesses = [biz for biz, _ in page]
+    tops = top_reviews(db, [biz.id for biz in businesses])
+    urls = card_urls(db, businesses)
+    results = []
+    for biz, distance in page:
+        count, rating, _ = stats.get(biz.id, _NO_REVIEWS)
+        results.append(SearchResult(
+            business_id=biz.id, name=biz.name, category=biz.category,
+            address=biz.address, lat=biz.lat, lng=biz.lng,
+            review_count=count,
+            avg_rating=round(rating, 1) if rating else None,
+            top_review=tops.get(biz.id),
+            distance_km=None if distance is None else round(distance, 1),
+            website=biz.website,
+            card_url=urls.get(biz.id),
+        ))
+    return results
 
 
 def _graph_candidates(db: Session, source: Business, radius_km: float) -> list[Business]:
@@ -64,11 +105,7 @@ def _graph_candidates(db: Session, source: Business, radius_km: float) -> list[B
         f"$km <= {reach}; }};",
         "oid",
     )}
-    seed_ids = [int(i.removeprefix(_SEED_PREFIX)) for i in ids
-                if i.startswith(_SEED_PREFIX) and i.removeprefix(_SEED_PREFIX).isdigit()]
-    card_ids = [i for i in ids if not i.startswith(_SEED_PREFIX)]
-    return db.query(Business).filter(
-        Business.id.in_(seed_ids) | Business.hybrid_card_id.in_(card_ids)).all()
+    return businesses_for(db, ids)
 
 
 def _sql_candidates(db: Session, source: Business) -> list[Business]:
@@ -115,32 +152,7 @@ def related(
         if distance <= radius_km:
             nearby.append((biz, distance))
 
-    stats = review_stats(db, [biz.id for biz, _ in nearby])
-
-    def rank(item):
-        biz, distance = item
-        count, _, latest = stats.get(biz.id, _NO_REVIEWS)
-        return (-count, -(latest.timestamp() if latest else 0), distance, biz.id)
-
-    nearby.sort(key=rank)
-    page = nearby[:limit]
-    businesses = [biz for biz, _ in page]
-    tops = top_reviews(db, [biz.id for biz in businesses])
-    urls = card_urls(db, businesses)
-    results = []
-    for biz, distance in page:
-        count, rating, _ = stats.get(biz.id, _NO_REVIEWS)
-        results.append(SearchResult(
-            business_id=biz.id, name=biz.name, category=biz.category,
-            address=biz.address, lat=biz.lat, lng=biz.lng,
-            review_count=count,
-            avg_rating=round(rating, 1) if rating else None,
-            top_review=tops.get(biz.id),
-            distance_km=round(distance, 1),
-            website=biz.website,
-            card_url=urls.get(biz.id),
-        ))
-
+    results = ranked_results(db, nearby, limit)
     if results:
         message = (f"{len(results)} place{'s' if len(results) != 1 else ''} nearby that "
                    f"go{'es' if len(results) == 1 else ''} with {source.name}, ranked by "

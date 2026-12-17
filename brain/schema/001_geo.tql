@@ -1,5 +1,6 @@
 # LOOPER — Geo hierarchy schema (migration 001)
-# World → Country → State → City → Suburb → Locality
+# World → Country → State → City / Council → Suburb → Locality
+# A suburb sits in both its council and its city, and can be in two councils.
 #
 # Written for TypeQL 3.x. Re-running an unchanged define is safe.
 define
@@ -31,6 +32,7 @@ define
     owns country_code;
   entity state sub geo_region;
   entity city sub geo_region;
+  entity council sub geo_region;
   entity suburb sub geo_region,
     owns postcode;
   entity locality sub geo_region;

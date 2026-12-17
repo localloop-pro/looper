@@ -82,6 +82,15 @@ engine instead of the SQLite haversine fallback. It returns the same businesses
 either way. `GET /api/related?business_id=1` ("what nearby goes with this?")
 follows the category pairs in the graph, with SQLite as its fallback.
 
+`GET /api/within?place=Waverley Council&category=café` answers from any block of
+the map: suburb < council < city < state < country. Everything nested inside the
+block counts. If it has no answer, the next block out is tried, and `found_in`
+says where the answer came from. The graph does this with a recursive function
+sent inside the query (`with fun`), so no "Bondi is in Australia" links are stored.
+
+To add a place, add a row to `data/suburbs.csv` (two councils: separate them with
+`;`) and re-run `seed_geo.py`.
+
 ### 6. Nightly full sync (F2.2)
 
 Run once after enabling to backfill existing SQLite businesses:
@@ -100,6 +109,7 @@ Command (in Docker container): `python /app/looper/brain/full_sync.py`
 | `schema/001_geo.tql` | Geo hierarchy: World → Country → State → City → Suburb |
 | `schema/002_business.tql` | Business entity + serves_area / franchise / subsidiary |
 | `schema/003_goes_with.tql` | Business categories and which ones go together |
+| `places.py` | The blocks and what sits inside what |
 | `data/goes_with.csv` | The category pairs |
 | `data/suburbs.csv` | Seed data: 21 Eastern Suburbs + Byron Bay |
 | `migrate.py` | Schema migration runner (tracks applied in `.applied_migrations`) |

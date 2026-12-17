@@ -23,6 +23,7 @@ APPROVED_ROUTES = [
     ("GET", "/api/reviews/{business_id}"),
     ("GET", "/api/search"),
     ("GET", "/api/tourist-info"),
+    ("GET", "/api/within"),
     ("GET", "/health"),
     ("POST", "/api/onboard"),
     ("POST", "/api/pins"),

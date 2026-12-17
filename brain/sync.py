@@ -31,6 +31,7 @@ _ROOT = str(Path(__file__).resolve().parent.parent)
 if _ROOT not in sys.path:
     sys.path.append(_ROOT)
 
+from brain import places  # noqa: E402
 from brain.categories import category_key  # noqa: E402
 from brain.client import open_driver, query_rows, tql  # noqa: E402
 
@@ -40,6 +41,8 @@ SUBURBS_CSV = Path(__file__).parent / "data" / "suburbs.csv"
 _TYPEDB_ENABLED = os.getenv("TYPEDB_ENABLED", "false").lower() == "true"
 _TYPEDB_HOST = os.getenv("TYPEDB_ADDRESS") or "localhost:1729"
 _TYPEDB_DB = os.getenv("TYPEDB_DB") or "localloop"
+_STATED_SUBURB_KM = 10.0  # trust a stated suburb only this close to its centre
+_INSIDE_SUBURB_KM = 3.0   # no stated suburb: this close to a centre counts as inside
 _MAX_SUBURB_KM = 100.0  # skip sync for businesses more than 100 km from any seeded suburb
 
 
@@ -96,6 +99,38 @@ def nearest_suburb(lat: float, lng: float) -> Optional[str]:
     if _haversine(lat, lng, best.lat, best.lng) > _MAX_SUBURB_KM:
         return None
     return best.name
+
+
+def suburb_for(stated: Optional[str], lat: Optional[float],
+               lng: Optional[float]) -> Optional[str]:
+    """The seeded suburb a business belongs to.
+
+    Its own stated suburb wins when we know it (Bondi and Bondi Beach centres
+    are 80 m apart, so nearest-centre alone mixes them up), unless its
+    coordinates are far away: there is a Paddington in Brisbane too.
+    """
+    located = lat is not None and lng is not None
+    block = places.find(stated)
+    if block and block[0] == "suburb":
+        entry = next((s for s in _load_suburbs() if s.name == block[1]), None)
+        if entry and (not located
+                      or _haversine(lat, lng, entry.lat, entry.lng) <= _STATED_SUBURB_KM):
+            return entry.name
+    return nearest_suburb(lat, lng) if located else None
+
+
+def certain_suburb(stated: Optional[str], lat: Optional[float],
+                   lng: Optional[float]) -> Optional[str]:
+    """suburb_for(), or None when the business is too far from that suburb's
+    centre to say it is *in* it (suburb_for also files far-off businesses under
+    the nearest suburb we know)."""
+    name = suburb_for(stated, lat, lng)
+    if name is None or lat is None or lng is None:
+        return name
+    block = places.find(stated)
+    reach = _STATED_SUBURB_KM if block == ("suburb", name) else _INSIDE_SUBURB_KM
+    entry = next(s for s in _load_suburbs() if s.name == name)
+    return name if _haversine(lat, lng, entry.lat, entry.lng) <= reach else None
 
 
 # ── TypeDB helpers ────────────────────────────────────────────────────────────
@@ -191,12 +226,14 @@ def sync_business(
     slug: Optional[str] = None,
     skip_archetype: bool = False,
     tier: str = "premium",
+    suburb: Optional[str] = None,
 ) -> bool:
     """Upsert one business into TypeDB.  Never raises — TypeDB errors are
     logged and swallowed so the caller (ingest route) always succeeds.
 
     Returns True on success, False if the sync was skipped or failed.
 
+    suburb: the suburb the business states, if any (see suburb_for).
     slug: sender-supplied stable slug (card payload); falls back to _slugify(name).
     skip_archetype=True: do not overwrite existing archetype_id/sub_type in
     TypeDB (used by full_sync.py which reads SQLite and has no archetype data).
@@ -210,7 +247,7 @@ def sync_business(
         logger.debug("typedb-driver not installed; skipping brain sync")
         return False
 
-    suburb = nearest_suburb(lat, lng) if (lat is not None and lng is not None) else None
+    suburb = suburb_for(suburb, lat, lng)
 
     try:
         with _get_driver() as driver:

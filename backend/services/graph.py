@@ -10,4 +10,5 @@ _ROOT = str(Path(__file__).resolve().parents[2])
 if _ROOT not in sys.path:
     sys.path.append(_ROOT)
 
-from brain import categories, client as graph  # noqa: E402,F401
+from brain import categories, client as graph, places  # noqa: E402,F401
+from brain import sync as brain_sync  # noqa: E402,F401
