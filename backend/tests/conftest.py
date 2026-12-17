@@ -21,6 +21,15 @@ import models  # noqa: E402  (engine now bound to the test DB)
 from services import bridge_hmac  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _fresh_graph_connection():
+    """One test's TypeDB connection or failure must not reach the next."""
+    from services.graph import graph
+    graph.reset()
+    yield
+    graph.reset()
+
+
 @pytest.fixture()
 def db():
     """Fresh schema per test."""

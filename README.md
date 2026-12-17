@@ -90,6 +90,7 @@ Every variable the backend reads (`backend/**/*.py` and `backend/docker-entrypoi
 | `TYPEDB_ENABLED` | `false` (SQLite is used) | Turns the TypeDB graph brain on when exactly `true`. Frozen for now. See [docs/E6-RELEASE-GATE.md](docs/E6-RELEASE-GATE.md). | owner |
 | `TYPEDB_ADDRESS` | `localhost:1729` | TypeDB server address (only used when `TYPEDB_ENABLED=true`). | owner |
 | `TYPEDB_DB` | `localloop` | TypeDB database name (same condition). | owner |
+| `TYPEDB_USERNAME`, `TYPEDB_PASSWORD`, `TYPEDB_TLS` | `admin`, none, on unless local | TypeDB 3 login and encryption (same condition). See [brain/README.md](brain/README.md). | owner |
 | `KNS_API_BASE_URL` | `https://api.knsdomains.org/mainnet` | Read-only KNS provider for the organization identity check. A different value is logged as an override. | deploy |
 | `KASPA_IDENTITY_CACHE_PATH` | `backend/data/kaspa_identity_cache.json` (compose: `/app/data/kaspa_identity_cache.json`) | Where the identity cache file lives. | deploy |
 | `KASPA_IDENTITY_TTL_SECONDS` | `3600` | How long an identity answer is fresh. | deploy |

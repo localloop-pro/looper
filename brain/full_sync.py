@@ -55,7 +55,7 @@ def run_full_sync(db_url: str, typedb_host: str, typedb_db: str) -> int:
     engine = create_engine(db_url, connect_args={"check_same_thread": False})
     with engine.connect() as conn:
         rows = conn.execute(text(
-            "SELECT id, hybrid_card_id, name, category, lat, lng, is_active "
+            "SELECT id, hybrid_card_id, name, category, lat, lng, is_active, suburb "
             "FROM businesses"
         )).fetchall()
 
@@ -76,6 +76,7 @@ def run_full_sync(db_url: str, typedb_host: str, typedb_db: str) -> int:
             lng=row[5],
             is_active=bool(row[6]),
             skip_archetype=True,  # SQLite has no archetype_id/sub_type; preserve TypeDB values
+            suburb=row[7],
             tier="premium" if is_carded else "community",
         )
         if success:

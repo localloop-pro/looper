@@ -32,6 +32,11 @@ class SearchResult(BaseModel):
     card_url: Optional[str] = None  # HybridCard public card link (never a ranking input)
 
 
+class PlaceBlock(BaseModel):
+    level: str  # suburb, council, city, state or country
+    name: str
+
+
 class SearchResponse(BaseModel):
     query: str
     results: List[SearchResult]
@@ -40,6 +45,10 @@ class SearchResponse(BaseModel):
     # Set (km) only when nothing matched inside radius_km and the one
     # widened pass ran (looper#73). Additive and optional; null otherwise.
     widened_to_km: Optional[float] = None
+    # Sent only when `ask` named a place and a thing and a block had an answer:
+    # the place asked about, and the block(s) the results are in.
+    place: Optional[PlaceBlock] = None
+    found_in: Optional[List[PlaceBlock]] = None
 
 
 class SubmitReviewRequest(BaseModel):

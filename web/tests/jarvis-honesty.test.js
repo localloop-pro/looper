@@ -168,6 +168,25 @@ async function run(ok) {
     if (never) ok(`speech, ${label}: no radius claim`, !never.test(r.spoken), r.spoken);
   }
 
+  // ---- a named place: the person's own words go to the brain, and the
+  // reply says which block answered instead of claiming a radius ----------
+  const block = (level, name) => ({ level, name });
+  for (const [label, foundIn, want] of [
+    ["answer in the place asked", [block("suburb", "Bondi")], /^I found 1 option in Bondi\. /],
+    ["answer one block out", [block("council", "Waverley Council")],
+      /^Nothing in Bondi yet, so I looked wider\. I found 1 option in Waverley Council\. /],
+  ]) {
+    const urls = [];
+    const placed = boot((url) => {
+      urls.push(url);
+      return { status: 200, body: vets([{ distance_km: 1.7 }], { place: block("suburb", "Bondi"), found_in: foundIn }) };
+    });
+    const r = await placed.ask("any vets near Bondi?");
+    ok(`place, ${label}: own words sent`,
+      new URL(urls[0]).searchParams.get("ask") === "any vets near Bondi?", urls[0]);
+    ok(`place, ${label}: ${want}`, want.test(r.spoken), r.spoken);
+  }
+
   // ---- business links: absolute http(s) only, verbatim (looper#204) -----
   const BADLINKS = ["/card/abc", "//evil.example/x", "card/abc", "?a=1", "http:///evil.example/x",
     "https://\\evil.example/x", "https://evil.\nexample/x", "javascript:alert(1)", "data:text/html,x", "ftp://evil.example/x"];

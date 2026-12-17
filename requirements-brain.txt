@@ -1,6 +1,7 @@
 # Brain (TypeDB) dependencies — install only when TYPEDB_ENABLED=true
-# Verified against TypeDB Core 2.29.1 on 2026-08-12. Keep the driver exact so
-# migration/query behaviour cannot drift between local, CI, and Coolify.
-typedb-driver==2.28.4
+# The driver must match the server's minor version: 3.12.x for the cloud brain
+# (TypeDB 3.12.1). A 3.12 driver cannot talk to a 3.11 server, so upgrade both
+# together.
+typedb-driver==3.12.1
 
 # Tools deps (openai, supabase) moved to tools/requirements.txt (looper#55).
