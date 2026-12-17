@@ -27,11 +27,6 @@ class _NewCell:
         return self._v
 
 
-class _LegacyCell:
-    def __init__(self, v):
-        self.value = v
-
-
 class _Row:
     def __init__(self, cell, hid, sname):
         self._d = {"hid": cell(hid), "sname": cell(sname)}
@@ -45,12 +40,16 @@ def _fake_typedb(rows):
     def _ctx(value):
         yield value
 
-    tx = types.SimpleNamespace(query=types.SimpleNamespace(get=lambda _q: rows))
-    session = types.SimpleNamespace(transaction=lambda *_a: _ctx(tx))
-    driver = types.SimpleNamespace(session=lambda *_a: _ctx(session))
+    answer = types.SimpleNamespace(as_concept_rows=lambda: rows)
+    tx = types.SimpleNamespace(
+        query=lambda _q: types.SimpleNamespace(resolve=lambda: answer))
+    driver = types.SimpleNamespace(transaction=lambda *_a: _ctx(tx),
+                                   close=lambda: None)
     mod = types.ModuleType("typedb.driver")
-    mod.TypeDB = types.SimpleNamespace(core_driver=lambda _addr: _ctx(driver))
-    mod.SessionType = types.SimpleNamespace(DATA="data")
+    mod.TypeDB = types.SimpleNamespace(driver=lambda *_a: driver)
+    mod.Credentials = lambda *_a: None
+    mod.DriverOptions = lambda *_a, **_k: None
+    mod.DriverTlsConfig = types.SimpleNamespace(disabled=lambda: None)
     mod.TransactionType = types.SimpleNamespace(READ="read")
     return mod
 
@@ -61,12 +60,12 @@ def _enable(monkeypatch, rows):
     monkeypatch.setitem(sys.modules, "typedb.driver", _fake_typedb(rows))
 
 
-def test_graph_happy_path_new_and_legacy_cells(client, db, monkeypatch):
+def test_graph_happy_path(client, db, monkeypatch):
     _biz(db, name="Carded New", hybrid_card_id="card-new")
     _biz(db, name="Carded Legacy", hybrid_card_id="card-old")
     _biz(db, name="Carded Far", hybrid_card_id="card-far")
     rows = [_Row(_NewCell, "card-new", "Bondi"),
-            _Row(_LegacyCell, "card-old", "Bondi"),
+            _Row(_NewCell, "card-old", "Bondi"),
             _Row(_NewCell, "card-far", "Byron Bay")]
     _enable(monkeypatch, rows)
     body = client.get("/api/discover", params={"suburb": "Bondi"}).json()

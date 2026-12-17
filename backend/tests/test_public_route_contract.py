@@ -19,6 +19,7 @@ APPROVED_ROUTES = [
     ("GET", "/api/identity/domains/{domain}"),
     ("GET", "/api/identity/health"),
     ("GET", "/api/pins"),
+    ("GET", "/api/related"),
     ("GET", "/api/reviews/{business_id}"),
     ("GET", "/api/search"),
     ("GET", "/api/tourist-info"),

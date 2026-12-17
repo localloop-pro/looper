@@ -1,0 +1,28 @@
+# LOOPER — "What goes with this?" (migration 003). Depends on 002_business.tql.
+#
+# business → its category → a category that goes with it → other businesses.
+# The category pairs come from brain/data/goes_with.csv (seed_goes_with.py).
+#
+# ANTI-BIAS INVARIANT: goes_with says which KINDS of place suit each other. It
+# never names a business and never affects ranking.
+define
+
+  # Accent-folded lowercase, e.g. "cafe" (see brain/categories.py).
+  attribute category_name, value string;
+
+  entity business_category,
+    owns category_name @key,
+    plays in_category:category,
+    plays goes_with:from-category,
+    plays goes_with:to-category;
+
+  entity business_entity plays in_category:member;
+
+  relation in_category,
+    relates member,
+    relates category;
+
+  # Stored in both directions, like nearby.
+  relation goes_with,
+    relates from-category,
+    relates to-category;

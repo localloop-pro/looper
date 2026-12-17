@@ -19,6 +19,14 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
+# Scripts run as `python brain/x.py`, and ingest imports this folder directly:
+# make the repo root importable so `brain.*` resolves in every case.
+_ROOT = str(Path(__file__).resolve().parent.parent)
+if _ROOT not in sys.path:
+    sys.path.append(_ROOT)
+
+from brain.client import open_driver, query_rows, tql  # noqa: E402
+
 DATA_FILE = Path(__file__).parent / "data" / "suburbs.csv"
 DEFAULT_HOST = os.getenv("TYPEDB_ADDRESS") or "localhost:1729"
 DEFAULT_DB = os.getenv("TYPEDB_DB") or "localloop"
@@ -66,155 +74,81 @@ def _load_csv() -> list[SuburbRow]:
     return rows
 
 
-def _existing_names(session, entity_type: str) -> set[str]:
-    """Return the set of 'name' attribute values already in TypeDB for this type."""
-    from typedb.driver import TransactionType  # type: ignore[import]
-    names: set[str] = set()
-    with session.transaction(TransactionType.READ) as tx:
-        query = f'match $x isa {entity_type}, has name $n; get $n;'
-        try:
-            for answer in tx.query.get(query):
-                concept = answer.get("n")
-                # API compatibility: try .get_value() then .value
-                try:
-                    names.add(concept.get_value())
-                except AttributeError:
-                    names.add(concept.value)
-        except Exception as exc:
-            print(f"  error: could not read {entity_type} names: {exc}", file=sys.stderr)
-            raise
-    return names
-
-
-def _existing_nearby_pairs(session) -> set[tuple]:
-    """Return (name_a, name_b) tuples for existing nearby relations (role-ordered).
-
-    Tracks directed pairs so both (a→b) and (b→a) are seeded independently,
-    allowing TypeQL queries to find neighbors from either endpoint.
-    """
-    from typedb.driver import TransactionType  # type: ignore[import]
-    pairs: set[tuple] = set()
-    with session.transaction(TransactionType.READ) as tx:
-        query = 'match (region-a: $a, region-b: $b) isa nearby; $a has name $na; $b has name $nb; get $na, $nb;'
-        try:
-            for answer in tx.query.get(query):
-                def _val(c):  # noqa: E306
-                    try:
-                        return c.get_value()
-                    except AttributeError:
-                        return c.value
-                pairs.add((_val(answer.get("na")), _val(answer.get("nb"))))
-        except Exception as exc:
-            print(f"  error: could not read nearby pairs: {exc}", file=sys.stderr)
-            raise
-    return pairs
+def _names(tx, entity_type: str) -> set[str]:
+    """The names already stored for this type."""
+    return {name for (name,) in query_rows(
+        tx, f"match $x isa {entity_type}, has name $n;", "n")}
 
 
 def seed(host: str, db_name: str) -> None:
     try:
-        from typedb.driver import TypeDB, SessionType, TransactionType  # type: ignore[import]
+        from typedb.driver import TransactionType  # type: ignore[import]
     except ImportError:
-        print("ERROR: typedb-driver not installed. Run: pip install typedb-driver", file=sys.stderr)
+        print("ERROR: typedb-driver not installed. "
+              "Run: pip install -r requirements-brain.txt", file=sys.stderr)
         sys.exit(1)
 
     rows = _load_csv()
     print(f"Loaded {len(rows)} rows from {DATA_FILE}")
 
-    with TypeDB.core_driver(host) as driver:
-        with driver.session(db_name, SessionType.DATA) as session:
-            # ── Step 1: geo entity chain ─────────────────────────────────────
-            existing_worlds = _existing_names(session, "world")
-            existing_countries = _existing_names(session, "country")
-            existing_states = _existing_names(session, "state")
-            existing_cities = _existing_names(session, "city")
-            existing_suburbs = _existing_names(session, "suburb")
+    with open_driver(host) as driver:
+        # ── Step 1: geo entity chain ─────────────────────────────────────────
+        inserts_made = 0
+        with driver.transaction(db_name, TransactionType.WRITE) as tx:
+            existing = {kind: _names(tx, kind)
+                        for kind in ("world", "country", "state", "city", "suburb")}
 
-            inserts_made = 0
-            with session.transaction(TransactionType.WRITE) as tx:
-                # World (singleton)
-                if "Earth" not in existing_worlds:
-                    tx.query.insert(
-                        'insert $w isa world, has name "Earth", has slug "earth";'
-                    )
-                    inserts_made += 1
+            def add(kind: str, name: str, attrs: str = "", parent: tuple[str, str] | None = None):
+                nonlocal inserts_made
+                if name in existing[kind]:
+                    return
+                match = link = ""
+                if parent:
+                    match = f"match $p isa {parent[0]}, has name {tql(parent[1])}; "
+                    link = " located_in (contained: $x, container: $p);"
+                tx.query(f"{match}insert $x isa {kind}, has name {tql(name)}, "
+                         f"has slug {tql(_slugify(name))}{attrs};{link}").resolve()
+                existing[kind].add(name)
+                inserts_made += 1
 
-                for row in rows:
-                    if row.country not in existing_countries:
-                        tx.query.insert(
-                            f'match $w isa world, has name "Earth"; '
-                            f'insert $c isa country, '
-                            f'has name "{row.country}", '
-                            f'has slug "{_slugify(row.country)}", '
-                            f'has country_code "AU", '
-                            f'has latitude -25.0, has longitude 133.0; '
-                            f'(contained: $c, container: $w) isa located_in;'
-                        )
-                        existing_countries.add(row.country)
-                        inserts_made += 1
+            add("world", "Earth")
+            for row in rows:
+                point = f", has latitude {row.lat}, has longitude {row.lng}"
+                add("country", row.country,
+                    ', has country_code "AU", has latitude -25.0, has longitude 133.0',
+                    ("world", "Earth"))
+                add("state", row.state, "", ("country", row.country))
+                add("city", row.city, point, ("state", row.state))
+                add("suburb", row.name, f", has postcode {tql(row.postcode)}{point}",
+                    ("city", row.city))
+            tx.commit()
+        print(f"  geo chain: {inserts_made} inserts (0 if all existed)")
 
-                    if row.state not in existing_states:
-                        tx.query.insert(
-                            f'match $c isa country, has name "{row.country}"; '
-                            f'insert $s isa state, '
-                            f'has name "{row.state}", '
-                            f'has slug "{_slugify(row.state)}"; '
-                            f'(contained: $s, container: $c) isa located_in;'
-                        )
-                        existing_states.add(row.state)
-                        inserts_made += 1
-
-                    if row.city not in existing_cities:
-                        tx.query.insert(
-                            f'match $s isa state, has name "{row.state}"; '
-                            f'insert $ci isa city, '
-                            f'has name "{row.city}", '
-                            f'has slug "{_slugify(row.city)}", '
-                            f'has latitude {row.lat}, has longitude {row.lng}; '
-                            f'(contained: $ci, container: $s) isa located_in;'
-                        )
-                        existing_cities.add(row.city)
-                        inserts_made += 1
-
-                    if row.name not in existing_suburbs:
-                        tx.query.insert(
-                            f'match $ci isa city, has name "{row.city}"; '
-                            f'insert $sub isa suburb, '
-                            f'has name "{row.name}", '
-                            f'has slug "{_slugify(row.name)}", '
-                            f'has postcode "{row.postcode}", '
-                            f'has latitude {row.lat}, has longitude {row.lng}; '
-                            f'(contained: $sub, container: $ci) isa located_in;'
-                        )
-                        existing_suburbs.add(row.name)
-                        inserts_made += 1
-
-                tx.commit()
-            print(f"  geo chain: {inserts_made} inserts (0 if all existed)")
-
-            # ── Step 2: nearby relations ─────────────────────────────────────
-            # Insert both (a→b) and (b→a) so TypeQL can find neighbors from
-            # either endpoint with role-specific queries like (region-a: $x).
-            existing_pairs = _existing_nearby_pairs(session)
-            nearby_inserts = 0
-            with session.transaction(TransactionType.WRITE) as tx:
-                for i, a in enumerate(rows):
-                    for b in rows[i + 1:]:
-                        dist = haversine(a.lat, a.lng, b.lat, b.lng)
-                        if dist > NEARBY_KM:
+        # ── Step 2: nearby relations ─────────────────────────────────────────
+        # Insert both (a→b) and (b→a) so TypeQL can find neighbors from
+        # either endpoint with role-specific queries like (region-a: $x).
+        nearby_inserts = 0
+        with driver.transaction(db_name, TransactionType.WRITE) as tx:
+            existing_pairs = set(query_rows(
+                tx, "match nearby (region-a: $a, region-b: $b); "
+                    "$a has name $na; $b has name $nb;", "na", "nb"))
+            for i, a in enumerate(rows):
+                for b in rows[i + 1:]:
+                    dist = haversine(a.lat, a.lng, b.lat, b.lng)
+                    if dist > NEARBY_KM:
+                        continue
+                    for x, y in [(a, b), (b, a)]:
+                        if (x.name, y.name) in existing_pairs:
                             continue
-                        for x, y in [(a, b), (b, a)]:
-                            if (x.name, y.name) in existing_pairs:
-                                continue
-                            tx.query.insert(
-                                f'match $a isa suburb, has name "{x.name}"; '
-                                f'$b isa suburb, has name "{y.name}"; '
-                                f'insert (region-a: $a, region-b: $b) isa nearby, '
-                                f'has distance_km {round(dist, 2)};'
-                            )
-                            existing_pairs.add((x.name, y.name))
-                            nearby_inserts += 1
-                tx.commit()
-            print(f"  nearby: {nearby_inserts} directed pairs inserted (≤ {NEARBY_KM} km)")
+                        tx.query(
+                            f"match $a isa suburb, has name {tql(x.name)}; "
+                            f"$b isa suburb, has name {tql(y.name)}; "
+                            f"insert $n isa nearby, links (region-a: $a, region-b: $b), "
+                            f"has distance_km {round(dist, 2)};").resolve()
+                        existing_pairs.add((x.name, y.name))
+                        nearby_inserts += 1
+            tx.commit()
+        print(f"  nearby: {nearby_inserts} directed pairs inserted (≤ {NEARBY_KM} km)")
 
     print("Geo seed complete.")
 

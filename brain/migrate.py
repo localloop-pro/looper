@@ -11,14 +11,22 @@ Environment:
     TYPEDB_ADDRESS — overrides --host default
     TYPEDB_DB      — overrides --db default
 
-Package: pip install typedb-driver
-Verify the version with `pip index versions typedb-driver` and pin it in
-requirements-brain.txt; record the pinned version in `.SEED/decisions/legacy-decisions-archive.md` (F2.1 / graph engine).
+    TYPEDB_USERNAME, TYPEDB_PASSWORD, TYPEDB_TLS — see brain/client.py
+
+Package: pip install -r requirements-brain.txt
 """
 import argparse
 import os
 import sys
 from pathlib import Path
+
+# Scripts run as `python brain/x.py`, and ingest imports this folder directly:
+# make the repo root importable so `brain.*` resolves in every case.
+_ROOT = str(Path(__file__).resolve().parent.parent)
+if _ROOT not in sys.path:
+    sys.path.append(_ROOT)
+
+from brain.client import open_driver  # noqa: E402
 
 SCHEMA_DIR = Path(__file__).parent / "schema"
 # Treat blank Coolify/local env values as unset.  An explicitly present but
@@ -48,12 +56,11 @@ def _mark_applied(log_path: Path, filename: str) -> None:
 
 def migrate(host: str, db_name: str, dry_run: bool = False) -> None:
     try:
-        from typedb.driver import TypeDB, SessionType, TransactionType  # type: ignore[import]
+        from typedb.driver import TransactionType  # type: ignore[import]
     except ImportError:
         print(
             "ERROR: typedb-driver not installed.\n"
-            "  pip install typedb-driver\n"
-            "  (pin exact version — see README.md and .SEED/decisions/legacy-decisions-archive.md)",
+            "  pip install -r requirements-brain.txt",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -76,22 +83,20 @@ def migrate(host: str, db_name: str, dry_run: bool = False) -> None:
         return
 
     print(f"Connecting to TypeDB at {host} ...")
-    with TypeDB.core_driver(host) as driver:
+    with open_driver(host) as driver:
         if not driver.databases.contains(db_name):
             print(f"  creating database '{db_name}'")
             driver.databases.create(db_name)
         else:
             print(f"  database '{db_name}' exists")
 
-        with driver.session(db_name, SessionType.SCHEMA) as session:
-            for schema_file in pending:
-                print(f"  applying: {schema_file.name} ...", end=" ", flush=True)
-                schema_str = schema_file.read_text()
-                with session.transaction(TransactionType.WRITE) as tx:
-                    tx.query.define(schema_str)
-                    tx.commit()
-                _mark_applied(log_path, schema_file.name)
-                print("done")
+        for schema_file in pending:
+            print(f"  applying: {schema_file.name} ...", end=" ", flush=True)
+            with driver.transaction(db_name, TransactionType.SCHEMA) as tx:
+                tx.query(schema_file.read_text(encoding="utf-8")).resolve()
+                tx.commit()
+            _mark_applied(log_path, schema_file.name)
+            print("done")
 
     print("Migration complete.")
 

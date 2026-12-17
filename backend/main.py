@@ -12,7 +12,7 @@ from services.correlation import CorrelationMiddleware
 from services.cors_policy import cors_options
 from services.edge_boundary import PublicReadBoundary
 from services.origin_guard import OriginKeyGuard
-from routes import users, search, map, reviews, ingest, discover, identity
+from routes import users, search, map, reviews, ingest, discover, identity, related
 
 # Initialize DB tables
 init_db()
@@ -62,6 +62,7 @@ app.include_router(reviews.router)
 # Internal HybridCard bridge receivers: keep them off the public API docs (looper#250).
 app.include_router(ingest.router, include_in_schema=False)
 app.include_router(discover.router)
+app.include_router(related.router)
 app.include_router(identity.router)
 
 # Front door: /, /docs, and (when LOOPER_FRONTDOOR_LIVE) /reference + crawler files.
