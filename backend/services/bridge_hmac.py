@@ -19,11 +19,20 @@ class BridgeAuthError(Exception):
 
 
 def load_keys() -> dict[str, str]:
-    """key_id -> secret. All ids currently share HYBRIDCARD_INGEST_SECRET;
-    the dict shape is the rotation seam for future per-id secrets."""
+    """key_id -> secret. HybridCard ids share HYBRIDCARD_INGEST_SECRET and
+    LocalLoop ids (the map's pin feed, default ``ll-1``) share
+    LOCALLOOP_INGEST_SECRET; the dict shape is the rotation seam for future
+    per-id secrets. A key id listed by both senders keeps HybridCard's secret."""
+    keys: dict[str, str] = {}
+    ll_secret = os.getenv("LOCALLOOP_INGEST_SECRET", "")
+    for kid in os.getenv("LOCALLOOP_KEY_IDS", "ll-1").split(","):
+        if kid.strip() and ll_secret:
+            keys[kid.strip()] = ll_secret
     secret = os.getenv("HYBRIDCARD_INGEST_SECRET", "")
-    ids = [i.strip() for i in os.getenv("HYBRIDCARD_KEY_IDS", "hc-1").split(",") if i.strip()]
-    return {kid: secret for kid in ids if secret}
+    for kid in os.getenv("HYBRIDCARD_KEY_IDS", "hc-1").split(","):
+        if kid.strip() and secret:
+            keys[kid.strip()] = secret
+    return keys
 
 
 def verify(raw_body: bytes, headers, *, keys: dict[str, str] | None = None,
