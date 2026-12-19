@@ -7,6 +7,8 @@ never blocks ingest — this is additive (TYPEDB-GEO-HIERARCHY-SPEC §4).
 Public API (used by ingest.py and full_sync.py):
     sync_business(hybrid_card_id, name, category, lat, lng, is_active,
                   archetype_id=None, sub_type=None)
+    sync_pin(pin_id, category, title, lat, lng, is_active,
+             hybrid_card_id=None, po_box=None, locality=None)
 
 Internally:
   • Finds the nearest suburb by haversine over brain/data/suburbs.csv.
@@ -278,4 +280,110 @@ def sync_business(
     except Exception as exc:
         # ADDITIVE RULE: TypeDB down ≠ ingest failure.
         logger.warning("TypeDB sync failed for %s: %s", hybrid_card_id, exc)
+        return False
+
+
+# ── LocalLoop map pins (004_community_pin.tql) ───────────────────────────────
+
+def block_slug(po_box: str, suburb_name: str) -> str:
+    """Stable id of a PO Box block: the label is only unique inside its suburb."""
+    return f"{_slugify(suburb_name)}--{_slugify(po_box.strip())}"
+
+
+def _pin(pin_id: str) -> str:
+    return f"match $p isa community_pin, has pin_id {tql(pin_id)};"
+
+
+def _upsert_pin(tx, *, pin_id: str, category: str, title: str,
+                lat: float, lng: float, is_active: bool, po_box: Optional[str]) -> None:
+    """Insert or update a community_pin in place."""
+    if not query_rows(tx, f"{_pin(pin_id)} $p has pin_id $id;", "id"):
+        tx.query(f"insert $p isa community_pin, has pin_id {tql(pin_id)};").resolve()
+    attrs = [f"has pin_category {tql(category)}", f"has title {tql(title)}",
+             f"has po_box {tql((po_box or '').strip())}",
+             f"has is_active {str(is_active).lower()}",
+             f"has latitude {float(lat)}", f"has longitude {float(lng)}"]
+    tx.query(f"{_pin(pin_id)} update {' '.join(f'$p {attr};' for attr in attrs)}").resolve()
+
+
+def _ensure_po_box_block(tx, po_box: str, suburb_name: str) -> str:
+    """Create the block inside its suburb if it is not there yet; returns its slug.
+    A suburb the graph does not hold creates nothing."""
+    slug = block_slug(po_box, suburb_name)
+    if not query_rows(tx, f"match $b isa po_box_block, has slug {tql(slug)}; "
+                          f"$b has slug $s;", "s"):
+        tx.query(
+            f"match $s isa suburb, has name {tql(suburb_name)}; "
+            f"insert $b isa po_box_block, has name {tql(po_box.strip())}, "
+            f"has slug {tql(slug)}; located_in (contained: $b, container: $s);").resolve()
+    return slug
+
+
+def _link_pin_block(tx, pin_id: str, suburb_name: Optional[str],
+                    po_box: Optional[str]) -> None:
+    """File the pin in the PO Box block it names (which sits in the suburb), else
+    straight in the suburb. One located_in per pin; none outside the seeded area."""
+    tx.query(f"{_pin(pin_id)} $r isa located_in, links (contained: $p); "
+             f"delete $r;").resolve()
+    if not suburb_name:
+        return
+    if po_box and po_box.strip():
+        slug = _ensure_po_box_block(tx, po_box, suburb_name)
+        container = f"$c isa po_box_block, has slug {tql(slug)};"
+    else:
+        container = f"$c isa suburb, has name {tql(suburb_name)};"
+    tx.query(f"{_pin(pin_id)} {container} "
+             f"insert located_in (contained: $p, container: $c);").resolve()
+
+
+def _link_pin_poster(tx, pin_id: str, hybrid_card_id: Optional[str]) -> None:
+    """Link the pin to the business that posted it, when the graph holds that
+    business. A pin from someone else has no posted_by."""
+    tx.query(f"{_pin(pin_id)} $r isa posted_by, links (post: $p); delete $r;").resolve()
+    if hybrid_card_id:
+        tx.query(
+            f"{_pin(pin_id)} "
+            f"$b isa business_entity, has hybrid_card_id {tql(hybrid_card_id)}; "
+            f"insert posted_by (post: $p, poster: $b);").resolve()
+
+
+def sync_pin(
+    pin_id: str,
+    category: str,
+    title: str,
+    lat: float,
+    lng: float,
+    is_active: bool,
+    *,
+    hybrid_card_id: Optional[str] = None,
+    po_box: Optional[str] = None,
+    locality: Optional[str] = None,
+) -> bool:
+    """Upsert one LocalLoop map pin into TypeDB and file it in its block:
+    the PO Box block it names (created on first sight, inside its suburb),
+    else the suburb itself. Never raises; returns False when skipped or
+    failed (same additive rule as sync_business). locality is the suburb the
+    poster named (see suburb_for)."""
+    if not _TYPEDB_ENABLED:
+        return True
+    try:
+        from typedb.driver import TransactionType  # type: ignore[import]
+    except ImportError:
+        logger.debug("typedb-driver not installed; skipping pin brain sync")
+        return False
+
+    suburb = suburb_for(locality, lat, lng)
+
+    try:
+        with _get_driver() as driver:
+            # One transaction: a pin is never left half filed.
+            with driver.transaction(_TYPEDB_DB, TransactionType.WRITE) as tx:
+                _upsert_pin(tx, pin_id=pin_id, category=category, title=title,
+                            lat=lat, lng=lng, is_active=is_active, po_box=po_box)
+                _link_pin_block(tx, pin_id, suburb, po_box)
+                _link_pin_poster(tx, pin_id, hybrid_card_id)
+                tx.commit()
+        return True
+    except Exception as exc:
+        logger.warning("TypeDB pin sync failed for %s: %s", pin_id, exc)
         return False

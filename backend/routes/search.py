@@ -7,7 +7,7 @@ from sqlalchemy import func
 from models import Business, Deal, Review, fold_accents, get_db
 from routes.params import OptionalLatitude, OptionalLongitude, RadiusKm
 from schemas import SearchResponse, SearchResult
-from services import blocks, query_terms, telemetry
+from services import blocks, map_pins, query_terms, telemetry
 from services.graph import places
 
 router = APIRouter(prefix="/api", tags=["search"])
@@ -342,6 +342,12 @@ def search_businesses(
         message = _block_message(question, answer, len(results))
     else:
         message = _message(q, category, ranked, radius_km, widened_to_km)
+    # LocalLoop map posts (news, offers, sales ...) in the same block — shown
+    # beside the businesses, never ranked against them.
+    pins = map_pins.nearby(db, search_tokens, category, lat, lng,
+                           widened_to_km or radius_km, limit, haversine_km)
+    if not answer and not ranked and pins:
+        message = map_pins.pins_only_message(pins)
 
     telemetry.log_query(
         db, q, intent=intent or "search", session_id=session,
@@ -351,6 +357,7 @@ def search_businesses(
     return SearchResponse(
         query=q,
         results=ranked,
+        pins=pins,
         message=message,
         total_results=len(results),
         widened_to_km=widened_to_km,
@@ -443,3 +450,30 @@ def list_businesses(
         "distance_km": round(distance, 1) if distance is not None else None,
     } for biz, distance in candidates[:limit]]
     return {"category": category, "count": len(results), "results": results}
+
+
+def _message(q: str, category: str | None, ranked: list, radius_km: float,
+             widened_to_km: float | None) -> str:
+    """Neutral, plain-text answer (the #37 contract: renderers may insert it
+    as text). Describes the real sort order and never invites an action
+    that needs LOOPER_PUBLIC_WRITES (POST onboard/reviews/pins 403 by default)."""
+    category = " ".join(category.split()) if category else ""
+    kind = f"{category} " if category else ""
+    if not ranked:
+        where = f"within {_km(widened_to_km)} km" if widened_to_km else "near here"
+        return f"No one's listed for '{q}' {where} yet."
+
+    lead = ""
+    if widened_to_km:
+        nearest = min((r.distance_km for r in ranked if r.distance_km is not None), default=None)
+        lead = f"Nothing within {_km(radius_km)} km for '{q}'. "
+        if nearest is not None:
+            lead += f"The nearest match is {_km(nearest)} km away. "
+
+    if len(ranked) == 1:
+        n = ranked[0].review_count
+        return (f"{lead}Here's the only {kind}match for '{q}'. "
+                f"It has {n} community review{'s' if n != 1 else ''}.")
+    return (f"{lead}Here are {len(ranked)} {kind}options for '{q}': "
+            f"{ORDER_TEXT}. I don't pick favorites — you decide! ✨")
+

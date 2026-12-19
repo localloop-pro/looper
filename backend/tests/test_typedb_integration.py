@@ -235,3 +235,105 @@ def test_signed_ingest_syncs_business_and_graph_matches_fallback(
     assert [r["name"] for r in graph.json()["results"]] == [
         r["name"] for r in fallback.json()["results"]
     ]
+
+
+# ── LocalLoop map pins (004_community_pin.tql) ───────────────────────────────
+
+def _pin(brain_sync, pin_id, **over):
+    args = dict(category="News", title="Markets back Sunday", lat=-33.8908, lng=151.2743,
+                is_active=True, po_box="BB-12", locality="Bondi Beach")
+    args.update(over)
+    assert brain_sync.sync_pin(pin_id, **args) is True
+
+
+def _pin_block(pin_id):
+    """(kind, name) of whatever the pin is located_in."""
+    return graph_rows(
+        f'match $p isa community_pin, has pin_id "{pin_id}"; '
+        f"located_in (contained: $p, container: $c); $c isa! $kind, has name $n;",
+        "kind", "n")
+
+
+def test_pin_is_filed_in_its_po_box_block_inside_the_suburb(brain_sync):
+    tricky = 'Sale "50%" \\ today"; delete $p;'
+    _pin(brain_sync, "pin-1")
+    _pin(brain_sync, "pin-1", title=tricky, category="Offers")  # update in place
+    _pin(brain_sync, "pin-2")  # same block: it must not be created twice
+
+    assert graph_rows('match $p isa community_pin, has pin_id "pin-1", has title $t, '
+                      "has pin_category $c, has po_box $b, has is_active $a;",
+                      "t", "c", "b", "a") == [(tricky, "Offers", "BB-12", True)]
+    assert _pin_block("pin-1") == [("po_box_block", "BB-12")]
+    assert graph_rows('match $b isa po_box_block, has slug "bondi-beach--bb-12"; '
+                      "located_in (contained: $b, container: $s); $s isa suburb, has name $n;",
+                      "n") == [("Bondi Beach",)]
+    # Everything the block holds is reachable from the block.
+    assert sorted(graph_rows('match $b isa po_box_block, has slug "bondi-beach--bb-12"; '
+                             "located_in (contained: $p, container: $b); $p has pin_id $id;",
+                             "id")) == [("pin-1",), ("pin-2",)]
+
+
+def test_pin_without_a_block_files_in_the_suburb_and_moves_when_it_gets_one(brain_sync):
+    _pin(brain_sync, "pin-3", po_box=None)
+    assert _pin_block("pin-3") == [("suburb", "Bondi Beach")]
+    _pin(brain_sync, "pin-3", po_box="BB-7")
+    assert _pin_block("pin-3") == [("po_box_block", "BB-7")]
+    _pin(brain_sync, "pin-3", is_active=False)  # taken off the map: kept, marked inactive
+    assert graph_rows('match $p isa community_pin, has pin_id "pin-3", has is_active $a;',
+                      "a") == [(False,)]
+
+
+def test_the_same_label_in_two_suburbs_is_two_blocks(brain_sync):
+    _pin(brain_sync, "pin-4", locality="Bondi Beach")
+    _pin(brain_sync, "pin-5", locality="Coogee", lat=-33.9205, lng=151.2573)
+    assert sorted(graph_rows('match $b isa po_box_block, has name "BB-12", has slug $s;', "s")) \
+        == [("bondi-beach--bb-12",), ("coogee--bb-12",)]
+
+
+def test_pin_links_to_the_business_that_posted_it_only_when_the_graph_has_it(brain_sync):
+    poster = ('match $p isa community_pin, has pin_id "pin-6"; '
+              "posted_by (post: $p, poster: $b); $b has hybrid_card_id $id;")
+    _pin(brain_sync, "pin-6", hybrid_card_id="card-unknown")
+    assert graph_rows(poster, "id") == []
+    _sync(brain_sync, "card-9", name="Bondi Cafe")
+    _pin(brain_sync, "pin-6", hybrid_card_id="card-9")
+    assert graph_rows(poster, "id") == [("card-9",)]
+    _pin(brain_sync, "pin-6", hybrid_card_id=None)
+    assert graph_rows(poster, "id") == []
+
+
+def test_pin_outside_the_seeded_area_is_stored_without_a_block(brain_sync):
+    _pin(brain_sync, "pin-7", locality="Perth", lat=-31.95, lng=115.86)
+    assert graph_rows('match $p isa community_pin, has pin_id "pin-7", has title $t;', "t")
+    assert _pin_block("pin-7") == []
+
+
+def test_signed_map_post_reaches_the_graph_and_leaves_it_marked_inactive(
+    client, typedb_database, monkeypatch
+):
+    """The whole path: the map's signed event → the receiver → the PO Box block."""
+    import sys
+    import brain.sync as brain_sync
+
+    importlib.reload(brain_sync)
+    monkeypatch.setitem(sys.modules, "sync", brain_sync)
+    monkeypatch.setenv("LOCALLOOP_INGEST_SECRET", "localloop-test-secret")
+    monkeypatch.setenv("LOCALLOOP_KEY_IDS", "ll-1")
+    pin_id = "6f1c2b3a-0000-4000-8000-00000000e2e0"
+
+    def send(**fields):
+        payload = {"source": "localloop", "eventId": f"evt-{uuid.uuid4()}", "pin_id": pin_id,
+                   **fields}
+        return signed_post(client, "/api/ingest/localloop-pin", payload,
+                           secret="localloop-test-secret", key_id="ll-1")
+
+    assert send(category="News", title="Markets back Sunday", locality="Bondi Beach",
+                po_box="BB-12", lat=-33.8908, lng=151.2748, active=True,
+                updated_at="2026-12-19T00:00:00.000Z").status_code == 200
+    assert _pin_block(pin_id) == [("po_box_block", "BB-12")]
+    assert graph_rows(f'match $p isa community_pin, has pin_id "{pin_id}", has is_active $a;',
+                      "a") == [(True,)]
+
+    assert send(active=False, updated_at="2026-12-20T00:00:00.000Z").status_code == 200
+    assert graph_rows(f'match $p isa community_pin, has pin_id "{pin_id}", has is_active $a, '
+                      "has title $t;", "a", "t") == [(False, "Markets back Sunday")]
