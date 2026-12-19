@@ -1,13 +1,13 @@
 # TypeDB Community Edition for Looper's brain, self-hosted in Coolify.
+# STATUS: written, never started. Nothing in this file has been run.
 #
-# Add in Coolify as: New resource → Docker Compose (paste this file).
-# Private network only: no domain, no published port. The Looper API container
-# reaches it as typedb:1729 on the same Coolify network (set TYPEDB_ADDRESS to
-# that). The version MUST equal the typedb-driver pin in requirements-brain.txt
-# (a 3.12 driver cannot talk to another server line).
+# Verified from the published image (typedb/typedb:3.12.1, amd64 + arm64):
+# data directory /var/lib/typedb/data, ports 1729 (driver) and 8000 (HTTP).
+# The tag must equal the typedb-driver pin in requirements-brain.txt.
 #
-# After the first boot, change the admin password once (see README.md), then put
-# the same value in the Looper API's TYPEDB_PASSWORD.
+# No domain and no published port. For the Looper API (a separate Coolify
+# resource) to reach it, turn on "Connect To Predefined Network" for this
+# service; see README.md for the address to use.
 services:
   typedb:
     image: typedb/typedb:3.12.1
@@ -16,12 +16,15 @@ services:
       - typedb-data:/var/lib/typedb/data
     expose:
       - "1729"
+    # Untested. Uses bash's /dev/tcp (the image is Ubuntu 22.04 based).
+    # If Coolify reports the service unhealthy while TypeDB answers, remove it.
     healthcheck:
       test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/1729' || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 5
       start_period: 60s
+    # Untested under Coolify: confirm with `docker stats` that the limit shows.
     deploy:
       resources:
         limits:

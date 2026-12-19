@@ -1,67 +1,87 @@
 # TypeDB in Coolify (Looper brain)
 
-Host check 2026-12-20 (Coolify host 167.86.79.151): 43 GB RAM free of 62, 16 cores,
-disk 89 % used with 23 GB free. TypeDB fits beside the Looper API; the disk is the
-thing to watch, so clean unused images in Coolify → Server → Cleanup first.
+**Status: a plan on paper. Nothing here has been run.** Docker was not available
+where this was written, so the compose file has never started a container, and the
+commands below have not been executed against a TypeDB 3.12.1 server.
 
-## Add the service
+## What is verified, and how
 
-1. Coolify → project **LocalLoop Live** → production environment → New resource →
-   **Docker Compose** → paste `docker-compose.yml` from this folder.
-2. Leave it without a domain and without a published port: only containers on the
-   Coolify network reach it, as `typedb:1729`.
-3. Deploy. First boot takes up to a minute (the health check allows 60 s).
+| Claim | Checked against |
+|---|---|
+| Image `typedb/typedb:3.12.1` exists for amd64 and arm64 | Docker Hub tag API |
+| Data directory is `/var/lib/typedb/data`; ports 1729 and 8000 | the image's own config |
+| Default login is `admin` / `password` | TypeDB docs |
+| A separate Coolify resource cannot reach a Service unless **Connect To Predefined Network** is on | Coolify docs, Services → Networking |
+| The Looper API needs `TYPEDB_TLS=false` for a plain server that is not on its own machine | `brain/client.py` on PR #287 (TLS defaults to on otherwise) |
+| The API image installs `requirements-brain.txt` and copies `brain/` to `/app/looper` | `backend/Dockerfile` on PR #287 |
+| Host on 2026-12-20: 43 GB RAM available of 62, 16 cores, disk 89 % used, 23 GB free | `free`, `df`, `nproc` run by the owner |
 
-## Change the default password (once)
+## What is NOT verified
 
-Community Edition starts with user `admin`, password `password`. In the Coolify
-terminal of the TypeDB container:
+- That the Looper API runs on the host that was measured. `api.localloop.ai` sits
+  behind Cloudflare, so DNS does not show its server. The `coolify` network does
+  not reach across servers; if the API is elsewhere, this plan changes.
+- How much memory and disk TypeDB uses for this graph. The 4 GB cap is a guess to
+  protect the other containers, not a measured need.
+- The health check, and whether Coolify applies the memory limit.
+- Every command in "Steps" below.
+- PR #287 (the TypeDB 3 code) has never run against a 3.12.1 server; it was tested
+  against 3.11.5 with a 3.11.5 driver.
+- Backups. No backup method is chosen yet.
 
-```bash
-typedb console --address=127.0.0.1:1729 --username=admin --password=password --tls-disabled
-```
+## Which Looper code this goes with
 
-then inside the console:
+Only PR #287 (driver `3.12.1`). `main` pins `typedb-driver==2.28.4` and cannot talk
+to this server. No self-host image for the 2.x line was found (`typedb/typedb:2.29.1`
+is not on Docker Hub), so there is no checked route for `main` as it stands.
 
-```
-user password-update admin
-```
+**Map posts are not covered yet.** PR #288 (LocalLoop map posts and the PO Box
+block) writes to TypeDB with the version 2 driver and TypeQL 2 schema. It will not
+work against this server until it is ported onto PR #287. Six files overlap between
+the two PRs, and both add a schema file numbered `003`. Until that port is done,
+map posts still reach Looper's own table and `/api/search`, but not the graph.
 
-Type the new password twice. Keep it in the password manager only.
+## Steps
 
-## Point Looper at it
+1. In Coolify, on the **same server** as the Looper API: New resource → Docker
+   Compose → paste `docker-compose.yml`. No domain.
+2. Turn on **Connect To Predefined Network** for it, then deploy.
+3. Find its container name on the server (`docker ps --format '{{.Names}}' | grep typedb`).
+   Compose services on this host are named `<service>-<resource id>`, so expect
+   `typedb-<id>`. The address for Looper is that name plus `:1729`.
+4. Change the default password from the Looper API container's terminal (it has the
+   driver; the console is not confirmed to be inside the server image):
 
-In the Looper API's Coolify environment:
+   ```bash
+   cd /app/looper && python - <<'PY'
+   import getpass
+   from typedb.driver import TypeDB, Credentials, DriverOptions, DriverTlsConfig
+   new = getpass.getpass("New admin password: ")
+   with TypeDB.driver("typedb-<id>:1729", Credentials("admin", "password"),
+                      DriverOptions(DriverTlsConfig.disabled())) as driver:
+       driver.users.get_current().update_password(new)
+   print("changed")
+   PY
+   ```
 
-```
-TYPEDB_ENABLED=true
-TYPEDB_ADDRESS=typedb:1729
-TYPEDB_USERNAME=admin
-TYPEDB_PASSWORD=<the new password>
-TYPEDB_TLS=
-TYPEDB_VERSION=3.12.1
-```
+5. Looper API environment:
 
-Redeploy the API, then run the schema migration from the API container:
+   ```
+   TYPEDB_ENABLED=true
+   TYPEDB_ADDRESS=typedb-<id>:1729
+   TYPEDB_USERNAME=admin
+   TYPEDB_PASSWORD=<the new password>
+   TYPEDB_TLS=false
+   ```
 
-```bash
-python -m brain.migrate && python -m brain.seed_geo
-```
+6. Redeploy the API, then in its terminal:
 
-`TYPEDB_ENABLED=false` keeps the API serving from SQLite exactly as today, so this
-can be switched on and off without a code change.
+   ```bash
+   cd /app/looper && python brain/migrate.py --dry-run
+   ```
 
-## Version note
+   ```bash
+   cd /app/looper && python brain/migrate.py && python brain/seed_geo.py && python brain/seed_goes_with.py
+   ```
 
-`requirements-brain.txt` on `main` still pins `typedb-driver==2.28.4` (TypeDB 2 line,
-TypeQL 2 schema files). The TypeDB 3 move is PR #287. Deploy this 3.12.1 service only
-with the PR #287 code line; for the `main` code line use `typedb/typedb:2.29.1` and the
-2.x data path `/opt/typedb-server-linux-x86_64/server/data` instead.
-
-## Capacity
-
-| Resource | Limit here | Why |
-|---|---|---|
-| Memory | 4 GB cap | TypeDB idles near 1–2 GB; the cap protects the other 60 containers |
-| Disk | one named volume | Bondi-scale graph is well under 1 GB; back it up with the Coolify volume backup |
-| Port | internal 1729 only | nothing outside the host should reach the brain |
+`TYPEDB_ENABLED=false` returns the API to SQLite only, with no code change.
