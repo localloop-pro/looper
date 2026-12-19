@@ -35,11 +35,10 @@ Only PR #287 (driver `3.12.1`). `main` pins `typedb-driver==2.28.4` and cannot t
 to this server. No self-host image for the 2.x line was found (`typedb/typedb:2.29.1`
 is not on Docker Hub), so there is no checked route for `main` as it stands.
 
-**Map posts are not covered yet.** PR #288 (LocalLoop map posts and the PO Box
-block) writes to TypeDB with the version 2 driver and TypeQL 2 schema. It will not
-work against this server until it is ported onto PR #287. Six files overlap between
-the two PRs, and both add a schema file numbered `003`. Until that port is done,
-map posts still reach Looper's own table and `/api/search`, but not the graph.
+**Map posts need PR #290.** PR #288 (LocalLoop map posts and the PO Box block)
+writes to TypeDB with the version 2 driver and cannot use this server. PR #290 is
+the same feature ported onto PR #287; it passed against a local TypeDB 3.11.5
+server, not yet against 3.12.1. Deploy the #287 + #290 code line with this service.
 
 ## Steps
 
