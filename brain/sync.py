@@ -346,17 +346,46 @@ def _upsert_pin(session, *, pin_id: str, category: str, title: str,
         tx.commit()
 
 
-def _link_pin_suburb(session, pin_id: str, suburb_name: str) -> None:
+def block_slug(po_box: str, suburb_name: str) -> str:
+    """Stable id of a PO Box block: the label is only unique inside its suburb."""
+    return f"{_slugify(suburb_name)}--{_slugify(po_box.strip())}"
+
+
+def _ensure_po_box_block(session, po_box: str, suburb_name: str) -> str:
+    """Create the block (and file it in its suburb) if it is not there yet.
+    Returns the block slug."""
+    from typedb.driver import TransactionType  # type: ignore[import]
+    slug = block_slug(po_box, suburb_name)
+    slug_e = _tql_escape(slug)
+    with session.transaction(TransactionType.READ) as tx:
+        exists = bool(list(tx.query.get(
+            f'match $b isa po_box_block, has slug "{slug_e}"; get $b; limit 1;')))
+    if not exists:
+        with session.transaction(TransactionType.WRITE) as tx:
+            tx.query.insert(
+                f'match $s isa suburb, has name "{_tql_escape(suburb_name)}"; '
+                f'insert $b isa po_box_block, has name "{_tql_escape(po_box.strip())}", '
+                f'has slug "{slug_e}"; (contained: $b, container: $s) isa located_in;')
+            tx.commit()
+    return slug
+
+
+def _link_pin_block(session, pin_id: str, suburb_name: str, po_box: Optional[str]) -> None:
+    """File the pin in its PO Box block when it names one (the block sits in
+    the suburb), otherwise straight in the suburb. One located_in per pin."""
     from typedb.driver import TransactionType  # type: ignore[import]
     pid_e = _tql_escape(pin_id)
+    if po_box and po_box.strip():
+        container = f'$c isa po_box_block, has slug "{_tql_escape(_ensure_po_box_block(session, po_box, suburb_name))}"; '
+    else:
+        container = f'$c isa suburb, has name "{_tql_escape(suburb_name)}"; '
     with session.transaction(TransactionType.WRITE) as tx:
         tx.query.delete(
             f'match $p isa community_pin, has pin_id "{pid_e}"; '
             f'$r (contained: $p) isa located_in; delete $r isa located_in;')
         tx.query.insert(
-            f'match $p isa community_pin, has pin_id "{pid_e}"; '
-            f'$s isa suburb, has name "{_tql_escape(suburb_name)}"; '
-            f'insert (contained: $p, container: $s) isa located_in;')
+            f'match $p isa community_pin, has pin_id "{pid_e}"; ' + container +
+            f'insert (contained: $p, container: $c) isa located_in;')
         tx.commit()
 
 
@@ -391,10 +420,12 @@ def sync_pin(
     po_box: Optional[str] = None,
     locality: Optional[str] = None,
 ) -> bool:
-    """Upsert one LocalLoop map pin into TypeDB and place it in its block.
-    Never raises; returns False when skipped or failed (same additive rule
-    as sync_business). locality is the suburb the poster named; it wins over
-    the nearest suburb centre when it is a seeded suburb."""
+    """Upsert one LocalLoop map pin into TypeDB and file it in its block:
+    the PO Box block it names (created on first sight, inside its suburb),
+    else the suburb itself. Never raises; returns False when skipped or
+    failed (same additive rule as sync_business). locality is the suburb the
+    poster named; it wins over the nearest suburb centre when it is a seeded
+    suburb."""
     if not _TYPEDB_ENABLED:
         return True
     try:
@@ -416,7 +447,7 @@ def sync_pin(
                 _upsert_pin(session, pin_id=pin_id, category=category, title=title,
                             lat=lat, lng=lng, is_active=is_active, po_box=po_box)
                 if suburb:
-                    _link_pin_suburb(session, pin_id, suburb)
+                    _link_pin_block(session, pin_id, suburb, po_box)
                 _link_pin_poster(session, pin_id, hybrid_card_id)
         return True
     except Exception as exc:
