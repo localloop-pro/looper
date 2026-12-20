@@ -6,6 +6,7 @@ Pins are information about a block: they never rank businesses
 (BRIDGE-CONTRACT-v1 §7), which is why this lives outside routes/search.py
 and its static anti-bias guard.
 """
+import re
 from datetime import datetime, timezone
 
 from sqlalchemy import func, or_
@@ -70,7 +71,7 @@ def nearby(db: Session, search_tokens: list, category: str | None,
         if place_tokens and lat is None:
             # "news in Bondi" with no position: the named place decides.
             # The venue name is not a place: "Bondi Pizza" can be in Byron Bay.
-            where = (fold_accents(pin.locality) or "").split()
+            where = re.findall(r"\w+", fold_accents(pin.locality) or "")
             if not all(word in where for word in place_tokens):
                 continue
         distance = None

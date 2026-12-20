@@ -107,3 +107,12 @@ def test_a_venue_named_after_a_place_is_not_in_that_place(client, db):
     far.locality = "Byron Bay"
     db.commit()
     assert client.get("/api/search", params={"q": "news in Bondi"}).json()["pins"] == []
+
+
+def test_a_locality_with_punctuation_still_matches_its_place(client, db):
+    """Codex third read: "Bondi Junction, NSW" was missed by "news in Bondi Junction"."""
+    pin = add_pin(db, "p-bj", "News", "Station lift repaired", lat=-33.8915, lng=151.2477)
+    pin.locality = "Bondi Junction, NSW"
+    db.commit()
+    body = client.get("/api/search", params={"q": "news in Bondi Junction"}).json()
+    assert [p["pin_id"] for p in body["pins"]] == ["p-bj"]

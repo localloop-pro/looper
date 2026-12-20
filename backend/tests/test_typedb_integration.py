@@ -381,3 +381,11 @@ def test_an_older_state_never_overwrites_a_newer_one_in_the_graph(brain_sync):
     assert graph_rows(active, "a") == [(True,)]
     assert graph_rows('match $p isa community_pin, has pin_id "pin-race", '
                       "has pin_updated_at $u;", "u") == [("2026-12-20T01:00:00.000003",)]
+
+
+def test_a_state_with_no_clock_never_replaces_one_that_has_a_clock(brain_sync):
+    """Codex third read: an old row with no updated_at reactivated a removed post."""
+    active = 'match $p isa community_pin, has pin_id "pin-null", has is_active $a;'
+    _pin(brain_sync, "pin-null", is_active=False, updated_at="2026-12-20T01:00:00.000002Z")
+    _pin(brain_sync, "pin-null", is_active=True, updated_at=None)
+    assert graph_rows(active, "a") == [(False,)]

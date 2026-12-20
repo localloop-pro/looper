@@ -313,7 +313,8 @@ def pin_stamp(value) -> str:
 def _graph_is_newer(tx, pin_id: str, stamp: str) -> bool:
     """True when the graph already holds a later state of this pin."""
     held = query_rows(tx, f"{_pin(pin_id)} $p has pin_updated_at $u;", "u")
-    return bool(stamp and held and held[0][0] > stamp)
+    # A state with no clock (an old row) never replaces one that has a clock.
+    return bool(held and (not stamp or held[0][0] > stamp))
 
 
 def _upsert_pin(tx, *, pin_id: str, category: str, title: str,

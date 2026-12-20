@@ -69,7 +69,7 @@ def run_full_sync(db_url: str, typedb_host: str, typedb_db: str) -> int:
 
     if not rows and not pins:
         logger.info("No businesses or map posts found in SQLite — nothing to sync")
-        return
+        return 0
 
     logger.info("Full sync: %d businesses to upsert", len(rows))
     ok = err = 0
