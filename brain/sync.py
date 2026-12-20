@@ -18,6 +18,7 @@ Internally:
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from urllib.parse import quote
 import csv
 import logging
@@ -297,8 +298,27 @@ def _pin(pin_id: str) -> str:
     return f"match $p isa community_pin, has pin_id {tql(pin_id)};"
 
 
+def pin_stamp(value) -> str:
+    """The map's updated_at as one comparable string (UTC, microseconds).
+    Accepts a datetime or the text SQLite stores; "" when there is none."""
+    if not value:
+        return ""
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if value.tzinfo is not None:
+        value = value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value.isoformat(timespec="microseconds")
+
+
+def _graph_is_newer(tx, pin_id: str, stamp: str) -> bool:
+    """True when the graph already holds a later state of this pin."""
+    held = query_rows(tx, f"{_pin(pin_id)} $p has pin_updated_at $u;", "u")
+    return bool(stamp and held and held[0][0] > stamp)
+
+
 def _upsert_pin(tx, *, pin_id: str, category: str, title: str,
-                lat: float, lng: float, is_active: bool, po_box: Optional[str]) -> None:
+                lat: float, lng: float, is_active: bool, po_box: Optional[str],
+                stamp: str = "") -> None:
     """Insert or update a community_pin in place."""
     if not query_rows(tx, f"{_pin(pin_id)} $p has pin_id $id;", "id"):
         tx.query(f"insert $p isa community_pin, has pin_id {tql(pin_id)};").resolve()
@@ -306,6 +326,8 @@ def _upsert_pin(tx, *, pin_id: str, category: str, title: str,
              f"has po_box {tql((po_box or '').strip())}",
              f"has is_active {str(is_active).lower()}",
              f"has latitude {float(lat)}", f"has longitude {float(lng)}"]
+    if stamp:
+        attrs.append(f"has pin_updated_at {tql(stamp)}")
     tx.query(f"{_pin(pin_id)} update {' '.join(f'$p {attr};' for attr in attrs)}").resolve()
 
 
@@ -361,12 +383,15 @@ def sync_pin(
     hybrid_card_id: Optional[str] = None,
     po_box: Optional[str] = None,
     locality: Optional[str] = None,
+    updated_at=None,
 ) -> bool:
     """Upsert one LocalLoop map pin into TypeDB and file it in its block:
     the PO Box block it names (created on first sight, inside its suburb),
     else the suburb itself. Never raises; returns False when skipped or
     failed (same additive rule as sync_business). locality is the suburb the
-    poster named (see suburb_for)."""
+    poster named (see suburb_for). updated_at is the map's clock for this
+    state: a state older than the one the graph holds is left unwritten, so
+    a slow writer (a late task, the nightly sync) cannot undo a newer one."""
     if not _TYPEDB_ENABLED:
         return True
     try:
@@ -381,8 +406,12 @@ def sync_pin(
         with _get_driver() as driver:
             # One transaction: a pin is never left half filed.
             with driver.transaction(_TYPEDB_DB, TransactionType.WRITE) as tx:
+                stamp = pin_stamp(updated_at)
+                if _graph_is_newer(tx, pin_id, stamp):
+                    return True
                 _upsert_pin(tx, pin_id=pin_id, category=category, title=title,
-                            lat=lat, lng=lng, is_active=is_active, po_box=po_box)
+                            lat=lat, lng=lng, is_active=is_active, po_box=po_box,
+                            stamp=stamp)
                 _link_pin_block(tx, pin_id, suburb, po_box)
                 _link_pin_poster(tx, pin_id, hybrid_card_id)
                 tx.commit()

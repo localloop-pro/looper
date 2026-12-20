@@ -367,3 +367,17 @@ def test_nightly_sync_repairs_a_post_the_graph_missed(db, brain_sync, monkeypatc
                       "a") == [(False,)]
     assert graph_rows('match $p isa community_pin, has pin_id "pin-never-seen"; '
                       "$p has pin_id $id;", "id") == []
+
+
+def test_an_older_state_never_overwrites_a_newer_one_in_the_graph(brain_sync):
+    """Codex second read: the nightly sync read an active post, the post was
+    removed, then the sync wrote the older active state back."""
+    active = 'match $p isa community_pin, has pin_id "pin-race", has is_active $a;'
+    _pin(brain_sync, "pin-race", updated_at="2026-12-20T01:00:00.000001Z")
+    _pin(brain_sync, "pin-race", is_active=False, updated_at="2026-12-20T01:00:00.000002Z")
+    _pin(brain_sync, "pin-race", updated_at="2026-12-20 01:00:00.000001")  # the slow writer
+    assert graph_rows(active, "a") == [(False,)]
+    _pin(brain_sync, "pin-race", updated_at="2026-12-20T01:00:00.000003Z")  # re-approved later
+    assert graph_rows(active, "a") == [(True,)]
+    assert graph_rows('match $p isa community_pin, has pin_id "pin-race", '
+                      "has pin_updated_at $u;", "u") == [("2026-12-20T01:00:00.000003",)]

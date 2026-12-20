@@ -282,3 +282,14 @@ def test_graph_is_written_from_the_current_row_and_again_on_a_retry(client, db, 
     assert calls[-1] == (pin_id, False)
     assert post(client, off).json()["duplicate"] is True   # retry: graph written again
     assert calls[-1] == (pin_id, False) and len(calls) == 4
+
+def test_localloop_secret_is_never_accepted_under_a_hybridcard_key_id(client, db, monkeypatch):
+    """Codex second read: LOCALLOOP_KEY_IDS=hc-1 with HybridCard's secret unset
+    let the LocalLoop secret sign as HybridCard."""
+    from services import bridge_hmac
+    monkeypatch.setenv("LOCALLOOP_KEY_IDS", "hc-1,ll-1")
+    monkeypatch.delenv("HYBRIDCARD_INGEST_SECRET")
+    assert bridge_hmac.load_keys() == {"ll-1": LL_SECRET}
+    for path in ("/api/ingest/hybridcard-deal", "/api/ingest/hybridcard-card"):
+        assert signed_post(client, path, {"any": "body"}, secret=LL_SECRET,
+                           key_id="hc-1").status_code == 401

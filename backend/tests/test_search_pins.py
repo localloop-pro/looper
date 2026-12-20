@@ -98,3 +98,12 @@ def test_named_place_without_position_keeps_other_places_out(client, db):
     db.commit()
     body = client.get("/api/search", params={"q": "news in Bondi"}).json()
     assert [p["pin_id"] for p in body["pins"]] == ["p-bondi"]
+
+
+def test_a_venue_named_after_a_place_is_not_in_that_place(client, db):
+    """Codex second read: "Bondi Pizza" in Byron Bay answered "news in Bondi"."""
+    far = add_pin(db, "p-byron", "News", "New oven fired up", lat=-28.64, lng=153.61,
+                  place_name="Bondi Pizza")
+    far.locality = "Byron Bay"
+    db.commit()
+    assert client.get("/api/search", params={"q": "news in Bondi"}).json()["pins"] == []

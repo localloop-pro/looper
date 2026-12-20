@@ -348,7 +348,7 @@ def _brain_sync_pin(pin_id: str, bind) -> None:
                 args = dict(pin_id=pin.pin_id, category=pin.category, title=pin.title,
                             lat=pin.lat, lng=pin.lng, is_active=bool(pin.active),
                             hybrid_card_id=pin.hybrid_card_id, po_box=pin.po_box,
-                            locality=pin.locality)
+                            locality=pin.locality, updated_at=pin.source_updated_at)
             sync_pin(**args)
     except Exception as exc:
         logger.warning("ingest pin brain sync failed: %s", _graph_failure_summary(exc))

@@ -69,7 +69,8 @@ def nearby(db: Session, search_tokens: list, category: str | None,
     for pin in rows:
         if place_tokens and lat is None:
             # "news in Bondi" with no position: the named place decides.
-            where = f"{fold_accents(pin.locality) or ''} {fold_accents(pin.place_name) or ''}"
+            # The venue name is not a place: "Bondi Pizza" can be in Byron Bay.
+            where = (fold_accents(pin.locality) or "").split()
             if not all(word in where for word in place_tokens):
                 continue
         distance = None

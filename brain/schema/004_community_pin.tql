@@ -17,6 +17,9 @@ define
   attribute pin_category, value string;
   attribute title, value string;
   attribute po_box, value string;
+  # The map's own clock for the state the graph holds (ISO-8601, UTC,
+  # microseconds): an older state is never written over a newer one.
+  attribute pin_updated_at, value string;
 
   # ── PO Box block ─────────────────────────────────────────────────────────────
   # The owner's unit of place below the suburb: the "PO Box" label a post or
@@ -34,6 +37,7 @@ define
     owns pin_category,
     owns title,
     owns po_box,
+    owns pin_updated_at,
     owns is_active,
     owns latitude,
     owns longitude,

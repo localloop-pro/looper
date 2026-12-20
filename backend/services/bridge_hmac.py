@@ -22,12 +22,13 @@ def load_keys() -> dict[str, str]:
     """key_id -> secret. HybridCard ids share HYBRIDCARD_INGEST_SECRET and
     LocalLoop ids (the map's pin feed, default ``ll-1``) share
     LOCALLOOP_INGEST_SECRET; the dict shape is the rotation seam for future
-    per-id secrets. A key id listed by both senders keeps HybridCard's secret."""
+    per-id secrets. A key id listed by both senders is HybridCard's alone:
+    LocalLoop's secret is never accepted under it, even with HybridCard's unset."""
     keys: dict[str, str] = {}
     ll_secret = os.getenv("LOCALLOOP_INGEST_SECRET", "")
-    for kid in os.getenv("LOCALLOOP_KEY_IDS", "ll-1").split(","):
-        if kid.strip() and ll_secret:
-            keys[kid.strip()] = ll_secret
+    for kid in sender_key_ids("localloop"):
+        if ll_secret:
+            keys[kid] = ll_secret
     secret = os.getenv("HYBRIDCARD_INGEST_SECRET", "")
     for kid in os.getenv("HYBRIDCARD_KEY_IDS", "hc-1").split(","):
         if kid.strip() and secret:
