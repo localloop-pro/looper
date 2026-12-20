@@ -18,7 +18,9 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import ValidationError
+from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.pool import NullPool
 from sqlalchemy.orm import Session
 
 from models import BridgeEvent, Business, Deal, LocalLoopPin, get_db
@@ -326,32 +328,76 @@ async def ingest_hybridcard_card(
 
 
 _PIN_GRAPH_LOCK = threading.Lock()
+_PIN_READ_ENGINES: dict[str, object] = {}
 
 
-def _brain_sync_pin(pin_id: str, bind) -> None:
-    """Fire-and-forget TypeDB sync for a LocalLoop map pin. Never raises.
+def _pin_read_engine(bind):
+    """A pool-less engine on the same database, for the graph task's one read.
+    The task must never take a connection from the request pool: a burst of
+    map events would queue tasks behind the lock, each holding a pooled
+    connection, until the pool ran dry and every request stalled."""
+    key = bind.url.render_as_string(hide_password=False)
+    if key not in _PIN_READ_ENGINES:
+        args = {"check_same_thread": False} if bind.url.get_backend_name() == "sqlite" else {}
+        _PIN_READ_ENGINES[key] = create_engine(bind.url, poolclass=NullPool, connect_args=args)
+    return _PIN_READ_ENGINES[key]
 
-    The graph is written from the pin's CURRENT row, read under a lock, not
-    from the event that scheduled this task: a slow task for an older event
-    can then never put a removed post back, and a retry of an event whose
-    graph write failed repairs the graph."""
+
+_PIN_GRAPH_PENDING: dict[str, object] = {}  # pin id -> database to read it from
+_PIN_GRAPH_DRAINING = False
+
+
+def _write_pin_to_graph(pin_id: str, bind) -> None:
+    """Write one pin's CURRENT row to the graph. Never raises."""
     try:
         import sys
         import os
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "brain"))
         from sync import sync_pin  # type: ignore[import]
-        with _PIN_GRAPH_LOCK:
-            with Session(bind=bind) as fresh:
-                pin = fresh.query(LocalLoopPin).filter(LocalLoopPin.pin_id == pin_id).first()
-                if pin is None or not pin.title:
-                    return  # unknown, or a removal for a post Looper never saw
-                args = dict(pin_id=pin.pin_id, category=pin.category, title=pin.title,
-                            lat=pin.lat, lng=pin.lng, is_active=bool(pin.active),
-                            hybrid_card_id=pin.hybrid_card_id, po_box=pin.po_box,
-                            locality=pin.locality, updated_at=pin.source_updated_at)
-            sync_pin(**args)
+        with Session(bind=_pin_read_engine(bind)) as fresh:
+            pin = fresh.query(LocalLoopPin).filter(LocalLoopPin.pin_id == pin_id).first()
+            if pin is None or not pin.title:
+                return  # unknown, or a removal for a post Looper never saw
+            args = dict(pin_id=pin.pin_id, category=pin.category, title=pin.title,
+                        lat=pin.lat, lng=pin.lng, is_active=bool(pin.active),
+                        hybrid_card_id=pin.hybrid_card_id, po_box=pin.po_box,
+                        locality=pin.locality, updated_at=pin.source_updated_at)
+        sync_pin(**args)
     except Exception as exc:
         logger.warning("ingest pin brain sync failed: %s", _graph_failure_summary(exc))
+
+
+def _brain_sync_pin(pin_id: str, bind) -> None:
+    """Fire-and-forget TypeDB sync for a LocalLoop map pin. Never raises.
+
+    The graph is written from the pin's CURRENT row, not from the event that
+    scheduled this task: a slow task for an older event can then never put a
+    removed post back, and a retry of an event whose graph write failed
+    repairs the graph.
+
+    One caller at a time drains the pending pins; every other caller leaves
+    its pin id and returns at once. Nothing ever WAITS here: these tasks run
+    on the server's shared worker threads, and a burst of map events that
+    parked those threads behind a lock froze the whole API (found by running
+    the platform sender against a live Looper)."""
+    global _PIN_GRAPH_DRAINING
+    with _PIN_GRAPH_LOCK:
+        _PIN_GRAPH_PENDING[pin_id] = bind
+        if _PIN_GRAPH_DRAINING:
+            return  # the caller already draining will write this pin too
+        _PIN_GRAPH_DRAINING = True
+    try:
+        while True:
+            with _PIN_GRAPH_LOCK:
+                if not _PIN_GRAPH_PENDING:
+                    _PIN_GRAPH_DRAINING = False
+                    return
+                next_id, next_bind = _PIN_GRAPH_PENDING.popitem()
+            _write_pin_to_graph(next_id, next_bind)
+    except BaseException:
+        with _PIN_GRAPH_LOCK:
+            _PIN_GRAPH_DRAINING = False
+        raise
 
 
 @router.post("/localloop-pin")
@@ -381,6 +427,7 @@ async def ingest_localloop_pin(
         # A retry changes nothing in SQL, but the graph write of the first
         # delivery may have failed: write the pin's current row again.
         background_tasks.add_task(_brain_sync_pin, payload.pin_id, db.get_bind())
+        db.close()  # give the connection back before the graph task runs
         return _trace_result("localloop-pin", event_type, payload.eventId, sender_ts,
                              {"ok": True, "duplicate": True})
 
@@ -395,6 +442,7 @@ async def ingest_localloop_pin(
         db.add(LocalLoopPin(pin_id=payload.pin_id, lat=0.0, lng=0.0, category="",
                             title="", active=False, source_updated_at=sender_ts))
         result = _record_event_and_commit(db, payload.eventId, event_type, raw)
+        db.close()
         return _trace_result("localloop-pin", event_type, payload.eventId, sender_ts, result)
     if pin is None:
         pin = LocalLoopPin(pin_id=payload.pin_id, lat=payload.lat, lng=payload.lng,
@@ -422,7 +470,8 @@ async def ingest_localloop_pin(
 
     result = _record_event_and_commit(db, payload.eventId, event_type, raw, stale=stale)
     if not result.get("duplicate") and not stale:
-        background_tasks.add_task(_brain_sync_pin, pin.pin_id, db.get_bind())
+        background_tasks.add_task(_brain_sync_pin, payload.pin_id, db.get_bind())
+    db.close()  # give the connection back before the graph task runs
     return _trace_result("localloop-pin", event_type, payload.eventId, sender_ts, result)
 
 

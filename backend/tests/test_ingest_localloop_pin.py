@@ -293,3 +293,39 @@ def test_localloop_secret_is_never_accepted_under_a_hybridcard_key_id(client, db
     for path in ("/api/ingest/hybridcard-deal", "/api/ingest/hybridcard-card"):
         assert signed_post(client, path, {"any": "body"}, secret=LL_SECRET,
                            key_id="hc-1").status_code == 401
+
+
+def test_graph_writes_never_wait_for_each_other(client, db, monkeypatch):
+    """Found by running the platform sender against a live Looper: 40 events at
+    once parked the server's worker threads behind the graph lock and the API
+    froze. A second task must leave its pin id and return at once; the task
+    already running writes that pin, from its row as it is then."""
+    import sys, threading, time, types
+    from routes import ingest
+    pin_id = sample_pin_payload()["pin_id"]
+    post(client, sample_pin_payload(eventId="e-on"))  # the row exists (graph disabled here)
+    started, release, calls = threading.Event(), threading.Event(), []
+    fake = types.ModuleType("sync")
+
+    def slow_sync(**kw):
+        calls.append(kw["is_active"])
+        started.set()
+        assert release.wait(10)
+    fake.sync_pin = slow_sync
+    monkeypatch.setitem(sys.modules, "sync", fake)
+    bind = db.get_bind()
+    first = threading.Thread(target=ingest._brain_sync_pin, args=(pin_id, bind))
+    first.start()
+    assert started.wait(10)
+    post_removed = db.query(LocalLoopPin).filter(LocalLoopPin.pin_id == pin_id).one()
+    post_removed.active = False
+    db.commit()
+    began = time.monotonic()
+    ingest._brain_sync_pin(pin_id, bind)          # second task: must not wait
+    ingest._brain_sync_pin("some-other-pin", bind)
+    assert time.monotonic() - began < 1
+    release.set()
+    first.join(10)
+    assert not first.is_alive()
+    assert calls == [True, False]                 # the running task wrote the newer row too
+    assert ingest._PIN_GRAPH_PENDING == {} and ingest._PIN_GRAPH_DRAINING is False
