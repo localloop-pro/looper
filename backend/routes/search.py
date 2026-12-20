@@ -345,7 +345,8 @@ def search_businesses(
     # LocalLoop map posts (news, offers, sales ...) in the same block — shown
     # beside the businesses, never ranked against them.
     pins = map_pins.nearby(db, search_tokens, category, lat, lng,
-                           widened_to_km or radius_km, limit, haversine_km)
+                           widened_to_km or radius_km, limit, haversine_km,
+                           place_tokens=place_tokens)
     if not answer and not ranked and pins:
         message = map_pins.pins_only_message(pins)
 

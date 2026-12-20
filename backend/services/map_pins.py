@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from models import LocalLoopPin
+from models import LocalLoopPin, fold_accents
 from schemas import SearchPin
 
 # LocalLoop map categories as a person says them ("news", "deals", "jobs").
@@ -29,12 +29,14 @@ PIN_LIMIT = 10
 
 def nearby(db: Session, search_tokens: list, category: str | None,
            lat: float | None, lng: float | None, radius_km: float,
-           limit: int, haversine_km) -> list[SearchPin]:
+           limit: int, haversine_km,
+           place_tokens: list | None = None) -> list[SearchPin]:
     """LocalLoop map posts that match the question and sit inside the radius.
 
     A category word ("news", "deals") selects that category; any other word
     must appear in the pin's title, summary, locality, place or subcategory.
-    Expired and inactive pins are left out. Sorted by distance, then newest:
+    When the question names a place and gives no position, the pin must be
+    in that place. Expired and inactive pins are left out. Sorted by distance, then newest:
     never by who posted or paid (BRIDGE-CONTRACT-v1 §7)."""
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     query = (db.query(LocalLoopPin)
@@ -65,6 +67,11 @@ def nearby(db: Session, search_tokens: list, category: str | None,
 
     found = []
     for pin in rows:
+        if place_tokens and lat is None:
+            # "news in Bondi" with no position: the named place decides.
+            where = f"{fold_accents(pin.locality) or ''} {fold_accents(pin.place_name) or ''}"
+            if not all(word in where for word in place_tokens):
+                continue
         distance = None
         if lat is not None and lng is not None:
             distance = haversine_km(lat, lng, pin.lat, pin.lng)

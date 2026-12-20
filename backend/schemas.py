@@ -187,4 +187,11 @@ class LocalLoopPinPayload(BaseModel):
     def _active_pin_is_complete(self):
         if self.active and None in (self.category, self.title, self.lat, self.lng):
             raise ValueError("an active pin needs category, title, lat and lng")
+        # updated_at orders events and expires_at ends a post: a value Looper
+        # cannot read must be refused, never treated as "no date".
+        if not self.updated_at:
+            raise ValueError("updated_at is required")
+        for value in (self.updated_at, self.expires_at):
+            if value is not None:
+                datetime.fromisoformat(value.replace("Z", "+00:00"))
         return self

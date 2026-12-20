@@ -44,7 +44,7 @@ def run_full_sync(db_url: str, typedb_host: str, typedb_db: str) -> int:
     os.environ["TYPEDB_DB"] = typedb_db
     os.environ["TYPEDB_ENABLED"] = "true"
 
-    from sync import sync_business  # type: ignore[import]
+    from sync import sync_business, sync_pin  # type: ignore[import]
 
     try:
         from sqlalchemy import create_engine, text
@@ -59,8 +59,17 @@ def run_full_sync(db_url: str, typedb_host: str, typedb_db: str) -> int:
             "FROM businesses"
         )).fetchall()
 
-    if not rows:
-        logger.info("No businesses found in SQLite — nothing to sync")
+    try:
+        with engine.connect() as conn:
+            pins = conn.execute(text(
+                "SELECT pin_id, category, title, lat, lng, active, hybrid_card_id, po_box, locality "
+                "FROM localloop_pins WHERE title <> ''"
+            )).fetchall()
+    except Exception:
+        pins = []  # a database from before the map feed has no such table
+
+    if not rows and not pins:
+        logger.info("No businesses or map posts found in SQLite — nothing to sync")
         return
 
     logger.info("Full sync: %d businesses to upsert", len(rows))
@@ -83,6 +92,16 @@ def run_full_sync(db_url: str, typedb_host: str, typedb_db: str) -> int:
             ok += 1
         else:
             logger.warning("  sync failed for %s", row[0])
+            err += 1
+
+    # Map posts: repairs any post whose graph write failed when it arrived.
+    for pin in pins:
+        if sync_pin(pin_id=pin[0], category=pin[1], title=pin[2], lat=pin[3], lng=pin[4],
+                    is_active=bool(pin[5]), hybrid_card_id=pin[6], po_box=pin[7],
+                    locality=pin[8]):
+            ok += 1
+        else:
+            logger.warning("  pin sync failed for %s", pin[0])
             err += 1
 
     logger.info("Full sync complete: %d ok, %d errors", ok, err)

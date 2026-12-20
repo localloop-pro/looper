@@ -24,6 +24,9 @@ def test_block_slug_is_unique_per_suburb():
     sync = importlib.import_module("sync")
     assert sync.block_slug(" BB-12 ", "Bondi Beach") == "bondi-beach--bb-12"
     assert sync.block_slug("BB-12", "Bondi") != sync.block_slug("BB-12", "Bondi Beach")
+    # labels that differ in a character are different blocks
+    assert sync.block_slug("BB 12", "Bondi Beach") != sync.block_slug("BB-12", "Bondi Beach")
+    assert sync.block_slug("bb  12", "Bondi Beach") == sync.block_slug("BB 12", "Bondi Beach")
 
 
 def test_schema_files_declare_the_block_and_pin():

@@ -18,6 +18,7 @@ Internally:
 """
 from __future__ import annotations
 
+from urllib.parse import quote
 import csv
 import logging
 import math
@@ -286,8 +287,10 @@ def sync_business(
 # ── LocalLoop map pins (004_community_pin.tql) ───────────────────────────────
 
 def block_slug(po_box: str, suburb_name: str) -> str:
-    """Stable id of a PO Box block: the label is only unique inside its suburb."""
-    return f"{_slugify(suburb_name)}--{_slugify(po_box.strip())}"
+    """Stable id of a PO Box block: the label is only unique inside its suburb.
+    Labels that differ in any character ("BB 12", "BB-12") stay separate blocks."""
+    label = quote(" ".join(po_box.split()).lower(), safe="-")
+    return f"{_slugify(suburb_name)}--{label}"
 
 
 def _pin(pin_id: str) -> str:

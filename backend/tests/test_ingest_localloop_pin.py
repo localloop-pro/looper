@@ -216,8 +216,69 @@ def test_removal_may_carry_only_the_id(client, db):
     assert pin.title == "Bondi markets back this Sunday"  # last known content kept
 
 
-def test_removal_of_unknown_pin_is_recorded_not_created(client, db):
-    resp = post(client, {"source": "localloop", "eventId": "e-rm", "pin_id": "never-seen", "active": False})
+def test_removal_of_unknown_pin_keeps_a_dated_empty_row(client, db):
+    resp = post(client, {"source": "localloop", "eventId": "e-rm", "pin_id": "never-seen",
+                         "active": False, "updated_at": "2026-12-21T00:00:00.000Z"})
     assert resp.json() == {"ok": True, "duplicate": False}
-    assert db.query(LocalLoopPin).count() == 0
+    pin = db.query(LocalLoopPin).one()
+    assert (pin.active, pin.title) == (False, "")
     assert db.query(BridgeEvent).filter(BridgeEvent.event_id == "e-rm").one().event_type == "pin.removed"
+
+
+def test_removal_that_arrives_first_stops_the_older_post_coming_back(client, db):
+    """Codex review of PR 290: a removal overtook the (delayed) post itself."""
+    pin_id = sample_pin_payload()["pin_id"]
+    post(client, {"source": "localloop", "eventId": "e-rm-first", "pin_id": pin_id,
+                  "active": False, "updated_at": "2026-12-21T00:00:00.000Z"})
+    late = post(client, sample_pin_payload(eventId="e-late", updated_at="2026-12-19T00:00:00.000Z"))
+    assert late.json().get("stale") is True
+    db.expire_all()
+    assert db.query(LocalLoopPin).one().active is False
+    assert client.get("/api/search", params={"q": "news"}).json()["pins"] == []
+    # a post made after the removal does come back
+    post(client, sample_pin_payload(eventId="e-new", updated_at="2026-12-22T00:00:00.000Z"))
+    db.expire_all()
+    assert db.query(LocalLoopPin).one().active is True
+
+
+@pytest.mark.parametrize("field,value", [
+    ("updated_at", "invalid"), ("updated_at", None), ("updated_at", ""),
+    ("expires_at", "2020-01-01T00:00:00Z "), ("expires_at", "soon"),
+])
+def test_unreadable_dates_are_refused(client, db, field, value):
+    resp = post(client, sample_pin_payload(**{field: value}))
+    assert resp.status_code == 422
+    assert db.query(LocalLoopPin).count() == 0
+
+
+def test_each_sender_key_only_opens_its_own_receiver(client, db, monkeypatch):
+    """A valid LocalLoop signature must not reach a HybridCard receiver, nor
+    a valid HybridCard signature the pin feed."""
+    monkeypatch.setenv("HYBRIDCARD_INGEST_SECRET", "h" * 40)
+    monkeypatch.setenv("HYBRIDCARD_KEY_IDS", "hc-1")
+    for path in ("/api/ingest/hybridcard-deal", "/api/ingest/hybridcard-card"):
+        assert signed_post(client, path, {"any": "body"}, secret=LL_SECRET,
+                           key_id="ll-1").status_code == 401
+    assert post(client, sample_pin_payload(), secret="h" * 40, key_id="hc-1").status_code == 401
+    assert db.query(LocalLoopPin).count() == 0
+
+
+def test_graph_is_written_from_the_current_row_and_again_on_a_retry(client, db, monkeypatch):
+    """A late task for an older event, or a retry after a failed graph write,
+    must send the pin's current state."""
+    import sys, types
+    from routes import ingest
+    calls = []
+    fake = types.ModuleType("sync")
+    fake.sync_pin = lambda **kw: calls.append((kw["pin_id"], kw["is_active"]))
+    monkeypatch.setitem(sys.modules, "sync", fake)
+    pin_id = sample_pin_payload()["pin_id"]
+    post(client, sample_pin_payload(eventId="e-on"))
+    off = {"source": "localloop", "eventId": "e-off", "pin_id": pin_id, "active": False,
+           "updated_at": "2026-12-20T00:00:00.000Z"}
+    post(client, off)
+    assert calls == [(pin_id, True), (pin_id, False)]
+    ingest._brain_sync_pin(pin_id, db.get_bind())   # the older event's task, run late
+    assert calls[-1] == (pin_id, False)
+    assert post(client, off).json()["duplicate"] is True   # retry: graph written again
+    assert calls[-1] == (pin_id, False) and len(calls) == 4

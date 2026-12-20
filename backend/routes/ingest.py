@@ -13,6 +13,7 @@ Contract rules this file lives by:
 """
 import json
 import logging
+import threading
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
@@ -83,9 +84,11 @@ def _brain_sync(
 MAX_BODY_BYTES = 64 * 1024
 
 
-async def _verified_raw_body(request: Request, receiver: str) -> bytes:
+async def _verified_raw_body(request: Request, receiver: str,
+                             sender: str = "hybridcard") -> bytes:
     """Read the raw body (bounded) and verify the X-HC-* HMAC headers over it.
-    Raises 413 on oversized bodies, 401 on any auth failure."""
+    The key must belong to this receiver's sender. Raises 413 on oversized
+    bodies, 401 on any auth failure."""
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > MAX_BODY_BYTES:
         emit_bridge(receiver=receiver, outcome="too_large")
@@ -98,7 +101,9 @@ async def _verified_raw_body(request: Request, receiver: str) -> bytes:
             raise HTTPException(status_code=413, detail="payload too large")
     raw = bytes(buf)
     try:
-        bridge_hmac.verify(raw, request.headers)
+        kid = bridge_hmac.verify(raw, request.headers)
+        if kid not in bridge_hmac.sender_key_ids(sender):
+            raise BridgeAuthError("key id belongs to another sender")
     except BridgeAuthError:
         emit_bridge(receiver=receiver, outcome="unauthorized")
         raise HTTPException(status_code=401, detail="invalid signature")
@@ -320,18 +325,31 @@ async def ingest_hybridcard_card(
     return _trace_result("hybridcard-card", event_type, payload.eventId, sender_ts, result)
 
 
-def _brain_sync_pin(pin_id: str, category: str, title: str, lat: float, lng: float,
-                    is_active: bool, hybrid_card_id: str | None, po_box: str | None,
-                    locality: str | None) -> None:
-    """Fire-and-forget TypeDB sync for a LocalLoop map pin. Never raises."""
+_PIN_GRAPH_LOCK = threading.Lock()
+
+
+def _brain_sync_pin(pin_id: str, bind) -> None:
+    """Fire-and-forget TypeDB sync for a LocalLoop map pin. Never raises.
+
+    The graph is written from the pin's CURRENT row, read under a lock, not
+    from the event that scheduled this task: a slow task for an older event
+    can then never put a removed post back, and a retry of an event whose
+    graph write failed repairs the graph."""
     try:
         import sys
         import os
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "brain"))
         from sync import sync_pin  # type: ignore[import]
-        sync_pin(pin_id=pin_id, category=category, title=title, lat=lat, lng=lng,
-                 is_active=is_active, hybrid_card_id=hybrid_card_id, po_box=po_box,
-                 locality=locality)
+        with _PIN_GRAPH_LOCK:
+            with Session(bind=bind) as fresh:
+                pin = fresh.query(LocalLoopPin).filter(LocalLoopPin.pin_id == pin_id).first()
+                if pin is None or not pin.title:
+                    return  # unknown, or a removal for a post Looper never saw
+                args = dict(pin_id=pin.pin_id, category=pin.category, title=pin.title,
+                            lat=pin.lat, lng=pin.lng, is_active=bool(pin.active),
+                            hybrid_card_id=pin.hybrid_card_id, po_box=pin.po_box,
+                            locality=pin.locality)
+            sync_pin(**args)
     except Exception as exc:
         logger.warning("ingest pin brain sync failed: %s", _graph_failure_summary(exc))
 
@@ -350,7 +368,7 @@ async def ingest_localloop_pin(
     body, idempotent on eventId, the sender's updated_at orders retries,
     active=false deactivates and never deletes.
     """
-    raw = await _verified_raw_body(request, "localloop-pin")
+    raw = await _verified_raw_body(request, "localloop-pin", sender="localloop")
     try:
         payload = LocalLoopPinPayload.model_validate_json(raw)
     except ValidationError:
@@ -360,6 +378,9 @@ async def ingest_localloop_pin(
     sender_ts = _parse_sender_ts(payload.updated_at)
     event_type = "pin.upserted" if payload.active else "pin.removed"
     if db.query(BridgeEvent).filter(BridgeEvent.event_id == payload.eventId).first():
+        # A retry changes nothing in SQL, but the graph write of the first
+        # delivery may have failed: write the pin's current row again.
+        background_tasks.add_task(_brain_sync_pin, payload.pin_id, db.get_bind())
         return _trace_result("localloop-pin", event_type, payload.eventId, sender_ts,
                              {"ok": True, "duplicate": True})
 
@@ -368,8 +389,11 @@ async def ingest_localloop_pin(
              and pin.source_updated_at is not None
              and sender_ts < pin.source_updated_at)
     if pin is None and not payload.active:
-        # A removal for a pin Looper never saw: nothing to deactivate. The
-        # event is still recorded so the sender's retries get their 200.
+        # A removal for a pin Looper never saw (it overtook the post itself).
+        # Keep an empty, inactive row dated by the sender so the older post,
+        # when it does arrive, is skipped as stale instead of coming back.
+        db.add(LocalLoopPin(pin_id=payload.pin_id, lat=0.0, lng=0.0, category="",
+                            title="", active=False, source_updated_at=sender_ts))
         result = _record_event_and_commit(db, payload.eventId, event_type, raw)
         return _trace_result("localloop-pin", event_type, payload.eventId, sender_ts, result)
     if pin is None:
@@ -398,18 +422,16 @@ async def ingest_localloop_pin(
 
     result = _record_event_and_commit(db, payload.eventId, event_type, raw, stale=stale)
     if not result.get("duplicate") and not stale:
-        background_tasks.add_task(
-            _brain_sync_pin,
-            pin.pin_id, pin.category, pin.title or "", pin.lat, pin.lng,
-            bool(pin.active), pin.hybrid_card_id, pin.po_box, pin.locality,
-        )
+        background_tasks.add_task(_brain_sync_pin, pin.pin_id, db.get_bind())
     return _trace_result("localloop-pin", event_type, payload.eventId, sender_ts, result)
 
 
 def _verify_status_signature(request: Request) -> None:
     """Same X-HC-* HMAC contract as POST ingest, over an empty body (looper#263)."""
     try:
-        bridge_hmac.verify(b"", request.headers)
+        kid = bridge_hmac.verify(b"", request.headers)
+        if kid not in bridge_hmac.sender_key_ids("hybridcard"):
+            raise BridgeAuthError("key id belongs to another sender")
     except BridgeAuthError:
         emit_bridge(receiver="ingest-status", outcome="unauthorized")
         raise HTTPException(status_code=401, detail="invalid signature")

@@ -88,3 +88,13 @@ def test_category_param_selects_pin_category(client, db):
     add_pin(db, "p-job", "Job-Offers", "Barista wanted")
     resp = client.get("/api/search", params={"q": "bondi", "category": "Job-Offers", "lat": -33.8915, "lng": 151.2743})
     assert [p["pin_id"] for p in resp.json()["pins"]] == ["p-job"]
+
+
+def test_named_place_without_position_keeps_other_places_out(client, db):
+    """Codex review of PR 290: "news in Bondi" also returned Byron Bay posts."""
+    add_pin(db, "p-bondi", "News", "Markets back this Sunday")
+    far = add_pin(db, "p-byron", "News", "Lighthouse walk reopens", lat=-28.64, lng=153.61)
+    far.locality = "Byron Bay"
+    db.commit()
+    body = client.get("/api/search", params={"q": "news in Bondi"}).json()
+    assert [p["pin_id"] for p in body["pins"]] == ["p-bondi"]

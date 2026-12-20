@@ -337,3 +337,33 @@ def test_signed_map_post_reaches_the_graph_and_leaves_it_marked_inactive(
     assert send(active=False, updated_at="2026-12-20T00:00:00.000Z").status_code == 200
     assert graph_rows(f'match $p isa community_pin, has pin_id "{pin_id}", has is_active $a, '
                       "has title $t;", "a", "t") == [(False, "Markets back Sunday")]
+
+
+def test_labels_that_differ_in_one_character_are_two_blocks(brain_sync):
+    """Codex review of PR 290: "BB 12" was filed in the "BB-12" block."""
+    _pin(brain_sync, "pin-a", po_box="BB-12")
+    _pin(brain_sync, "pin-b", po_box="BB 12")
+    assert _pin_block("pin-a") == [("po_box_block", "BB-12")]
+    assert _pin_block("pin-b") == [("po_box_block", "BB 12")]
+
+
+def test_nightly_sync_repairs_a_post_the_graph_missed(db, brain_sync, monkeypatch):
+    """A removal whose graph write failed leaves the post active in the graph
+    until the nightly full sync writes the stored row again."""
+    from brain.full_sync import run_full_sync
+    from models import LocalLoopPin
+
+    _pin(brain_sync, "pin-late")  # the graph still says it is on the map
+    db.add(LocalLoopPin(pin_id="pin-late", category="News", title="Markets back Sunday",
+                        lat=-33.8908, lng=151.2743, po_box="BB-12", locality="Bondi Beach",
+                        active=False))
+    db.add(LocalLoopPin(pin_id="pin-never-seen", category="", title="", lat=0.0, lng=0.0,
+                        active=False))  # removal that arrived first: not a graph post
+    db.commit()
+    monkeypatch.setitem(__import__("sys").modules, "sync", brain_sync)
+    assert not run_full_sync(os.environ["LOOPER_DB_URL"], os.environ["TYPEDB_ADDRESS"],
+                             os.environ["TYPEDB_DB"])
+    assert graph_rows('match $p isa community_pin, has pin_id "pin-late", has is_active $a;',
+                      "a") == [(False,)]
+    assert graph_rows('match $p isa community_pin, has pin_id "pin-never-seen"; '
+                      "$p has pin_id $id;", "id") == []

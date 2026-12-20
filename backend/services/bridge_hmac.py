@@ -35,6 +35,21 @@ def load_keys() -> dict[str, str]:
     return keys
 
 
+_SENDER_KEY_ENV = {"hybridcard": ("HYBRIDCARD_KEY_IDS", "hc-1"),
+                   "localloop": ("LOCALLOOP_KEY_IDS", "ll-1")}
+
+
+def sender_key_ids(sender: str) -> set[str]:
+    """Key ids that belong to one sender. A receiver accepts only its own
+    sender's ids, so a LocalLoop key can never sign a HybridCard event (or
+    the reverse). An id listed by both stays HybridCard's, as in load_keys()."""
+    env, default = _SENDER_KEY_ENV[sender]
+    ids = {kid.strip() for kid in os.getenv(env, default).split(",") if kid.strip()}
+    if sender == "localloop":
+        ids -= sender_key_ids("hybridcard")
+    return ids
+
+
 def verify(raw_body: bytes, headers, *, keys: dict[str, str] | None = None,
            now_ms: int | None = None) -> str:
     """Verify X-HC-* headers over the RAW request body bytes.
