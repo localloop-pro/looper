@@ -14,7 +14,7 @@ TypeDB being down **never** blocks any API endpoint.  Set `TYPEDB_ENABLED=false`
 
 ```bash
 # Docker (recommended for Coolify)
-docker run -d --name typedb -p 127.0.0.1:1729:1729 vaticle/typedb:2.29.1
+docker run -d --name typedb -p 127.0.0.1:1729:1729 typedb/typedb:3.12.1
 
 # Or: https://typedb.com/docs/home/install
 ```
@@ -26,15 +26,17 @@ docker run -d --name typedb -p 127.0.0.1:1729:1729 vaticle/typedb:2.29.1
 
 ```bash
 pip install -r requirements-brain.txt
-# This installs typedb-driver==2.28.4 (TypeQL 2.x API), verified against
-# TypeDB Core 2.29.1. Both sides are deliberately pinned.
 ```
+
+The driver must match the server's minor version (a 3.12 driver cannot talk to a
+3.11 server). Check yours with `typedb server --version`; for a 3.11.5 server use
+`pip install typedb-driver==3.11.5`.
 
 ### 3. Run migrations
 
 ```bash
 python brain/migrate.py
-# → applies 001_geo.tql and 002_business.tql (idempotent)
+# → applies 001_geo.tql, 002_business.tql, 003_goes_with.tql and 004_community_pin.tql (idempotent)
 ```
 
 To see what would be applied without touching TypeDB:
@@ -50,6 +52,10 @@ python brain/seed_geo.py
 # → inserts World → AU → NSW → Sydney → 21 eastern-suburbs suburbs
 # → computes nearby relations (≤ 10 km pairs)
 # Idempotent: safe to re-run.
+
+python brain/seed_goes_with.py
+# → loads which kinds of place go together, from data/goes_with.csv
+# Edit that file and re-run to change the pairs.
 ```
 
 ### 5. Enable the brain in the backend
@@ -65,8 +71,27 @@ export TYPEDB_ENABLED=true
 export TYPEDB_ADDRESS=localhost:1729   # or typedb:1729 inside Docker
 ```
 
+| Variable | Default | Notes |
+|---|---|---|
+| `TYPEDB_USERNAME` | `admin` | |
+| `TYPEDB_PASSWORD` | none | Required unless TypeDB runs on this machine |
+| `TYPEDB_TLS` | on, except on this machine | Keep on for the cloud. Set `false` only for a private Docker network |
+
 The `GET /api/discover` endpoint will then route through the TypeDB graph
-engine instead of the SQLite haversine fallback.
+engine instead of the SQLite haversine fallback. It returns the same businesses
+either way. `GET /api/related?business_id=1` ("what nearby goes with this?")
+follows the category pairs in the graph, with SQLite as its fallback.
+
+`GET /api/within?place=Waverley Council&category=café` answers from any block of
+the map: suburb < council < city < state < country. Everything nested inside the
+block counts. If it has no answer, the next block out is tried, and `found_in`
+says where the answer came from. The graph does this with a recursive function
+sent inside the query (`with fun`), so no "Bondi is in Australia" links are stored.
+
+Ask Looper gets this through `GET /api/search?ask=any bakeries near Bondi?`.
+
+To add a place, add a row to `data/suburbs.csv` (two councils: separate them with
+`;`) and re-run `seed_geo.py`.
 
 ### 6. Nightly full sync (F2.2)
 
@@ -85,9 +110,15 @@ Command (in Docker container): `python /app/looper/brain/full_sync.py`
 |------|---------|
 | `schema/001_geo.tql` | Geo hierarchy: World → Country → State → City → Suburb |
 | `schema/002_business.tql` | Business entity + serves_area / franchise / subsidiary |
+| `schema/003_goes_with.tql` | Business categories and which ones go together |
+| `places.py` | The blocks and what sits inside what |
+| `data/goes_with.csv` | The category pairs |
+| `schema/004_community_pin.tql` | LocalLoop map post (news, offer, sale ...) filed in its PO Box block or suburb, linked to the business that posted it |
 | `data/suburbs.csv` | Seed data: 21 Eastern Suburbs + Byron Bay |
 | `migrate.py` | Schema migration runner (tracks applied in `.applied_migrations`) |
 | `seed_geo.py` | Seeds the geo hierarchy + nearby relations |
+| `seed_goes_with.py` | Loads the category pairs |
+| `client.py` | The one place that connects to TypeDB (login, encryption, timeouts) |
 | `sync.py` | Per-event sync (called from ingest.py as BackgroundTask) |
 | `full_sync.py` | Nightly full sync CLI |
 
@@ -97,7 +128,7 @@ Command (in Docker container): `python /app/looper/brain/full_sync.py`
 python brain/migrate.py && python brain/seed_geo.py
 # Then in the TypeDB Studio or typedb-console:
 # match $a isa suburb, has name "Bondi Beach";
-#   (region-a: $a, region-b: $b) isa nearby; $b has name $n; get $n;
+#   nearby (region-a: $a, region-b: $b); $b has name $n;
 # Expected: Tamarama, Bondi, North Bondi, Bronte, Clovelly, ...
 ```
 
@@ -108,17 +139,16 @@ python brain/migrate.py && python brain/seed_geo.py
 python backend/tests/send_signed_event.py
 # Then verify in TypeDB Studio:
 # match $b isa business_entity, has name "Test Café";
-#   (contained: $b, container: $s) isa located_in; $s has name $sn; get $sn;
+#   located_in (contained: $b, container: $s); $s has name $sn;
 # Expected: a Bondi suburb
 ```
 
 ## TypeQL version note
 
-Schemas are written in TypeQL 2.x compatible syntax (used with `typedb-driver`).
-Verify the exact syntax against the installed TypeDB version and
-TYPEDB-GEO-HIERARCHY-SPEC.md (in `new-card/planning/`) before first use.
-Record the pinned package version as a file in `.SEED/decisions/`.
+Schemas and queries are TypeQL 3.x. They do not run on TypeDB 2. See
+[the decision note](../.SEED/decisions/typedb3-goes-with.md).
 
-## TypeDB is NOT exposed to the internet
+## A self-hosted TypeDB is NOT exposed to the internet
 
-Port 1729 must remain internal-only (Coolify network policy, no public route).
+Its port 1729 must remain internal-only (Coolify network policy, no public
+route). TypeDB Cloud is reached over TLS with a login instead.

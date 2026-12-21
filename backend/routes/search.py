@@ -7,7 +7,8 @@ from sqlalchemy import func
 from models import Business, Deal, Review, fold_accents, get_db
 from routes.params import OptionalLatitude, OptionalLongitude, RadiusKm
 from schemas import SearchResponse, SearchResult
-from services import query_terms, telemetry
+from services import blocks, map_pins, query_terms, telemetry
+from services.graph import places
 
 router = APIRouter(prefix="/api", tags=["search"])
 
@@ -168,7 +169,7 @@ def _km(value: float) -> str:
     return f"{round(value, 1):g}"
 
 
-@router.get("/search", response_model=SearchResponse)
+@router.get("/search", response_model=SearchResponse, response_model_exclude_unset=True)
 def search_businesses(
     q: str = Query(..., min_length=1, max_length=200, description="Search query (1-200 characters; longer returns 422)"),
     lat: OptionalLatitude = None,
@@ -176,6 +177,9 @@ def search_businesses(
     radius_km: float = Query(5.0, ge=0.1, le=5000.0),
     category: str | None = Query(None),
     limit: int = Query(5, ge=1, le=20),
+    ask: str | None = Query(None, max_length=200, description=(
+        "The person's own words, e.g. 'any bakeries near Bondi?'. When they name a place "
+        "and a thing, answers come from that place, or from the next place out that has one")),
     intent: str | None = Query(None, description="Caller-classified intent (telemetry only, never ranking)"),
     session: str | None = Query(None, description="Anonymous session id (telemetry only)"),
     db: Session = Depends(get_db),
@@ -188,12 +192,22 @@ def search_businesses(
 
     When lat/lng are given and nothing matches inside radius_km, the same
     candidates are filtered once more with FALLBACK_KM and the response sets
-    ``widened_to_km`` (looper#73). The sort is identical in both passes."""
+    ``widened_to_km`` (looper#73). The sort is identical in both passes.
+
+    When ``ask`` names a place and a thing, the place decides instead of the
+    radius (services/blocks.py). With no answer in any block, or no ``ask``,
+    the search is exactly as above."""
 
     # IS NOT false (not != false): NULL-safe, so legacy NULL rows stay visible
     query = db.query(Business).filter(Business.is_active.is_not(False))
     if category:
         query = query.filter(Business.category == category)
+
+    question = blocks.read_question(ask) if ask else None
+    answer = None
+    if question:
+        answer = blocks.find_answer(
+            question.block, [biz for biz in query.all() if blocks.matches(question, biz)])
 
     tokens = [fold_accents(t.strip()) for t in q.split() if len(t.strip()) > 1]
     stopwords = {"near", "the", "a", "an", "in", "at", "on", "is", "are", "was", "for", "to", "of", "and", "or", "i", "me", "my", "what", "where", "who", "how", "find", "good", "best", "great"}
@@ -227,7 +241,11 @@ def search_businesses(
     if conditions:
         query = query.filter(or_(*conditions))
 
-    businesses = query.all()
+    if answer and answer.businesses:
+        businesses, groups, place_groups = answer.businesses, question.groups, []
+        lat, lng = places.centre(question.block) or (lat, lng)
+    else:
+        businesses, answer = query.all(), None
 
     # Text-matching candidates with their distance. The radius filter runs
     # on this list, so the widened pass needs no second SQL query.
@@ -253,7 +271,7 @@ def search_businesses(
     def within(km: float):
         return [c for c in candidates if c[2] is None or c[2] <= km]
 
-    in_range = within(radius_km)
+    in_range = candidates if answer else within(radius_km)
     widened_to_km = None
     # One widened pass at most: only with a location, only when the first
     # pass is empty, and only if it actually widens.
@@ -320,7 +338,17 @@ def search_businesses(
             card_url=urls.get(biz.id),
         ))
 
-    message = _message(q, category, ranked, radius_km, widened_to_km)
+    if answer:
+        message = _block_message(question, answer, len(results))
+    else:
+        message = _message(q, category, ranked, radius_km, widened_to_km)
+    # LocalLoop map posts (news, offers, sales ...) in the same block — shown
+    # beside the businesses, never ranked against them.
+    pins = map_pins.nearby(db, search_tokens, category, lat, lng,
+                           widened_to_km or radius_km, limit, haversine_km,
+                           place_tokens=place_tokens)
+    if not answer and not ranked and pins:
+        message = map_pins.pins_only_message(pins)
 
     telemetry.log_query(
         db, q, intent=intent or "search", session_id=session,
@@ -330,10 +358,26 @@ def search_businesses(
     return SearchResponse(
         query=q,
         results=ranked,
+        pins=pins,
         message=message,
         total_results=len(results),
         widened_to_km=widened_to_km,
+        **({"place": blocks.describe([question.block])[0],
+            "found_in": blocks.describe(answer.found_in)} if answer else {}),
     )
+
+
+def _block_message(question, answer, total: int) -> str:
+    """Says where the answer is, and that it is not where they asked if so."""
+    asked, where = question.block[1], blocks.names(answer.found_in)
+    if answer.found_in == [question.block]:
+        lead = f"I found {total} for '{question.subject}' in {where}"
+    else:
+        lead = (f"Nothing for '{question.subject}' in {asked} yet, so I looked wider "
+                f"and found {total} in {where}")
+    if total == 1:
+        return f"{lead}."
+    return f"{lead}: {ORDER_TEXT}. I don't pick favorites — you decide! ✨"
 
 
 def _message(q: str, category: str | None, ranked: list, radius_km: float,
@@ -407,3 +451,30 @@ def list_businesses(
         "distance_km": round(distance, 1) if distance is not None else None,
     } for biz, distance in candidates[:limit]]
     return {"category": category, "count": len(results), "results": results}
+
+
+def _message(q: str, category: str | None, ranked: list, radius_km: float,
+             widened_to_km: float | None) -> str:
+    """Neutral, plain-text answer (the #37 contract: renderers may insert it
+    as text). Describes the real sort order and never invites an action
+    that needs LOOPER_PUBLIC_WRITES (POST onboard/reviews/pins 403 by default)."""
+    category = " ".join(category.split()) if category else ""
+    kind = f"{category} " if category else ""
+    if not ranked:
+        where = f"within {_km(widened_to_km)} km" if widened_to_km else "near here"
+        return f"No one's listed for '{q}' {where} yet."
+
+    lead = ""
+    if widened_to_km:
+        nearest = min((r.distance_km for r in ranked if r.distance_km is not None), default=None)
+        lead = f"Nothing within {_km(radius_km)} km for '{q}'. "
+        if nearest is not None:
+            lead += f"The nearest match is {_km(nearest)} km away. "
+
+    if len(ranked) == 1:
+        n = ranked[0].review_count
+        return (f"{lead}Here's the only {kind}match for '{q}'. "
+                f"It has {n} community review{'s' if n != 1 else ''}.")
+    return (f"{lead}Here are {len(ranked)} {kind}options for '{q}': "
+            f"{ORDER_TEXT}. I don't pick favorites — you decide! ✨")
+

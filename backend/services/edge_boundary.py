@@ -48,7 +48,7 @@ from starlette.datastructures import Headers, MutableHeaders
 # Anything else a caller sends is ignored by FastAPI too, so leaving it out of
 # the key cannot mix answers.
 CACHEABLE_PARAMS: dict[str, tuple[str, ...]] = {
-    "/api/search": ("q", "lat", "lng", "radius_km", "category", "limit"),
+    "/api/search": ("q", "lat", "lng", "radius_km", "category", "limit", "ask"),
     "/api/discover": ("suburb", "lat", "lng", "radius_km", "category", "limit"),
     "/api/businesses": ("category", "lat", "lng", "radius_km", "limit"),
 }

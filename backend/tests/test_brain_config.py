@@ -55,7 +55,7 @@ def test_zero_coordinates_are_not_treated_as_missing(monkeypatch):
     # it reaches the deliberately failing driver path below.
     typedb_module = types.ModuleType("typedb")
     typedb_driver_module = types.ModuleType("typedb.driver")
-    typedb_driver_module.SessionType = object()
+    typedb_driver_module.TransactionType = object()
     typedb_module.driver = typedb_driver_module
     monkeypatch.setitem(sys.modules, "typedb", typedb_module)
     monkeypatch.setitem(sys.modules, "typedb.driver", typedb_driver_module)

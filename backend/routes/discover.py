@@ -26,6 +26,7 @@ from routes.search import (_NO_REVIEWS, card_urls, haversine_km,
                            review_stats, top_reviews)
 from schemas import SearchResult
 from services import telemetry
+from services.graph import graph
 
 router = APIRouter(prefix="/api", tags=["discover"])
 logger = logging.getLogger("looper.discover")
@@ -89,14 +90,6 @@ def _graph_discover(db, suburb, lat, lng, radius_km, category, limit,
     from SQLite so graph discovery maintains parity with the fallback engine.
     Raises on TypeDB connection/query error — caller falls back transparently.
     """
-    import os as _os
-    from typedb.driver import TypeDB, SessionType, TransactionType  # type: ignore[import]
-
-    # Coolify may inject declared-but-empty variables. Treat those exactly as
-    # unset so enabling TypeDB cannot silently force every request to fallback.
-    address = _os.getenv("TYPEDB_ADDRESS") or "localhost:1729"
-    typedb_db = _os.getenv("TYPEDB_DB") or "localloop"
-
     # Resolve center (same logic as fallback)
     center = None
     suburb_key = None
@@ -125,25 +118,14 @@ def _graph_discover(db, suburb, lat, lng, radius_km, category, limit,
     # TypeDB: get active carded business_entities + their suburb name.
     # Raises on connection/query errors → caller falls back to SQLite.
     hybrid_card_ids: set[str] = set()
-    with TypeDB.core_driver(address) as driver:
-        with driver.session(typedb_db, SessionType.DATA) as session:
-            with session.transaction(TransactionType.READ) as tx:
-                typeql = (
-                    "match "
-                    "$b isa business_entity, has hybrid_card_id $hid, has is_active true; "
-                    "(contained: $b, container: $s) isa located_in; "
-                    "$s isa suburb, has name $sname; "
-                    "get $b, $hid, $sname;"
-                )
-                for cm in tx.query.get(typeql):
-                    try:
-                        hid = cm.get("hid").get_value()
-                        sname = cm.get("sname").get_value()
-                    except AttributeError:
-                        hid = cm.get("hid").value
-                        sname = cm.get("sname").value
-                    if sname.lower() in nearby_suburbs:
-                        hybrid_card_ids.add(hid)
+    for hid, sname in graph.read(
+        "match $b isa business_entity, has hybrid_card_id $hid, has is_active true; "
+        "located_in (contained: $b, container: $s); "
+        "$s isa suburb, has name $sname;",
+        "hid", "sname",
+    ):
+        if sname.lower() in nearby_suburbs:
+            hybrid_card_ids.add(hid)
 
     # Hydrate carded businesses from SQLite (source of truth for full details)
     card_bizs = (

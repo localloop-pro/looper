@@ -136,5 +136,14 @@ def expand(tokens: list[str]) -> list[list[Term]]:
     return groups
 
 
+def singular(word: str) -> str:
+    """"bakeries" → "bakery", "cafes" → "cafe". Short words are left alone."""
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 4 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
 def group_matches(group: list[Term], haystack: str | None) -> bool:
     return any(t.matches(haystack) for t in group)

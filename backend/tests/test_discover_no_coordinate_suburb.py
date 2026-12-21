@@ -78,17 +78,21 @@ class TestFallbackEngine:
 def _fake_typedb_module():
     """Minimal stand-in for `typedb.driver` whose graph holds no carded
     businesses, so `_graph_discover` runs on SQLite rows only."""
-    tx = types.SimpleNamespace(query=types.SimpleNamespace(get=lambda _q: []))
+    answer = types.SimpleNamespace(as_concept_rows=lambda: [])
+    tx = types.SimpleNamespace(
+        query=lambda _q: types.SimpleNamespace(resolve=lambda: answer))
 
     @contextmanager
     def _ctx(value):
         yield value
 
-    session = types.SimpleNamespace(transaction=lambda *_a: _ctx(tx))
-    driver = types.SimpleNamespace(session=lambda *_a: _ctx(session))
+    driver = types.SimpleNamespace(transaction=lambda *_a: _ctx(tx),
+                                   close=lambda: None)
     mod = types.ModuleType("typedb.driver")
-    mod.TypeDB = types.SimpleNamespace(core_driver=lambda _addr: _ctx(driver))
-    mod.SessionType = types.SimpleNamespace(DATA="data")
+    mod.TypeDB = types.SimpleNamespace(driver=lambda *_a: driver)
+    mod.Credentials = lambda *_a: None
+    mod.DriverOptions = lambda *_a, **_k: None
+    mod.DriverTlsConfig = types.SimpleNamespace(disabled=lambda: None)
     mod.TransactionType = types.SimpleNamespace(READ="read")
     return mod
 

@@ -738,7 +738,13 @@
 
   function speakResults(results, cmd, radiusKm, data) {
     var n = results.length;
-    var where = radiusKm ? whereSpoken(results, radiusKm, data) : { prefix: "", within: "" };
+    // found_in: the answer came from a named place, not from a radius
+    var foundIn = ((data && data.found_in) || []).map(function (b) { return b.name; });
+    var asked = data && data.place ? data.place.name : "";
+    var where = foundIn.length ? {
+      prefix: foundIn.indexOf(asked) === -1 ? "Nothing in " + asked + " yet, so I looked wider. " : "",
+      within: " in " + foundIn.join(" and "),
+    } : radiusKm ? whereSpoken(results, radiusKm, data) : { prefix: "", within: "" };
     var lead = (cmd.superlative ? PERSONA.superlative : "") + where.prefix +
       "I found " + n + " option" + (n === 1 ? "" : "s") + where.within + ". ";
     var names = results.slice(0, 3).map(function (r) {
@@ -752,6 +758,13 @@
     else if (cmd.intent === "offers") tail = PERSONA.offersNote;
     else if (cmd.intent === "booking") tail = PERSONA.bookingNote;
     speak(lead + names.join(". ") + ". " + PERSONA.antiBias + tail);
+  }
+
+  // The person's own words. The brain uses them to answer from the place they
+  // named, or the next place out that has an answer (suburb, council, city,
+  // state, country) — searchTerm has the place stripped out of it.
+  function askWords(cmd) {
+    return String(cmd.raw || "").slice(0, 200);
   }
 
   function runSearch(cmd) {
@@ -784,6 +797,7 @@
       limit: 5,
       intent: cmd.intent, // telemetry only (F2.5) — never a ranking input
       session: S.session,
+      ask: askWords(cmd),
     }).then(function (response) {
       if (seq !== S.reqSeq) return; // stale response — a newer query owns the UI
       var data = response.data;
