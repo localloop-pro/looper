@@ -1,0 +1,48 @@
+# LOOPER — LocalLoop map post schema (migration 004)
+# Depends on 001_geo.tql and 002_business.tql. Written for TypeQL 3.x.
+#
+# community_pin mirrors a post on the LocalLoop map (news, offer, sale,
+# event, job, food, accommodation, delivery). The transactional source of
+# truth is the LocalLoop platform (community.pin, keyed by pin_id); TypeDB
+# adds the block knowledge: which PO Box block and suburb the post sits in
+# and, when a business posted it, which business_entity it belongs to.
+#
+# ANTI-BIAS INVARIANT: a pin is information about a block, never a ranking
+# input for businesses.
+define
+
+  # ── New attributes ───────────────────────────────────────────────────────────
+
+  attribute pin_id, value string;
+  attribute pin_category, value string;
+  attribute title, value string;
+  attribute po_box, value string;
+
+  # ── PO Box block ─────────────────────────────────────────────────────────────
+  # The owner's unit of place below the suburb: the "PO Box" label a post or
+  # card is filed under on the map (community.pin details.poBox). A geo_region
+  # like suburb, so everything that walks located_in reaches it unchanged:
+  #   pin  located_in  po_box_block  located_in  suburb.
+  # Its slug is "<suburb>--<label>": a label is only unique inside its suburb.
+
+  entity po_box_block sub geo_region;
+
+  # ── Pin entity ───────────────────────────────────────────────────────────────
+
+  entity community_pin,
+    owns pin_id @key,
+    owns pin_category,
+    owns title,
+    owns po_box,
+    owns is_active,
+    owns latitude,
+    owns longitude,
+    plays located_in:contained,
+    plays posted_by:post;
+
+  entity business_entity plays posted_by:poster;
+
+  # posted_by: the business whose card or dashboard put the post on the map.
+  relation posted_by,
+    relates post,
+    relates poster;

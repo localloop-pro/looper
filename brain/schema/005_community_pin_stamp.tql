@@ -1,0 +1,12 @@
+# 005 — the map's clock on each community_pin.
+#
+# Additive, on its own so a database that already ran 004 still gets it
+# (migrate.py tracks files by name).
+
+define
+
+  # The map's own clock for the state the graph holds (ISO-8601, UTC,
+  # microseconds): an older state is never written over a newer one.
+  attribute pin_updated_at, value string;
+
+  entity community_pin owns pin_updated_at;

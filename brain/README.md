@@ -36,7 +36,7 @@ The driver must match the server's minor version (a 3.12 driver cannot talk to a
 
 ```bash
 python brain/migrate.py
-# → applies 001_geo.tql, 002_business.tql and 003_goes_with.tql (idempotent)
+# → applies 001_geo.tql, 002_business.tql, 003_goes_with.tql and 004_community_pin.tql (idempotent)
 ```
 
 To see what would be applied without touching TypeDB:
@@ -113,6 +113,7 @@ Command (in Docker container): `python /app/looper/brain/full_sync.py`
 | `schema/003_goes_with.tql` | Business categories and which ones go together |
 | `places.py` | The blocks and what sits inside what |
 | `data/goes_with.csv` | The category pairs |
+| `schema/004_community_pin.tql` | LocalLoop map post (news, offer, sale ...) filed in its PO Box block or suburb, linked to the business that posted it |
 | `data/suburbs.csv` | Seed data: 21 Eastern Suburbs + Byron Bay |
 | `migrate.py` | Schema migration runner (tracks applied in `.applied_migrations`) |
 | `seed_geo.py` | Seeds the geo hierarchy + nearby relations |

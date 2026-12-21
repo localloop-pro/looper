@@ -19,11 +19,36 @@ class BridgeAuthError(Exception):
 
 
 def load_keys() -> dict[str, str]:
-    """key_id -> secret. All ids currently share HYBRIDCARD_INGEST_SECRET;
-    the dict shape is the rotation seam for future per-id secrets."""
+    """key_id -> secret. HybridCard ids share HYBRIDCARD_INGEST_SECRET and
+    LocalLoop ids (the map's pin feed, default ``ll-1``) share
+    LOCALLOOP_INGEST_SECRET; the dict shape is the rotation seam for future
+    per-id secrets. A key id listed by both senders is HybridCard's alone:
+    LocalLoop's secret is never accepted under it, even with HybridCard's unset."""
+    keys: dict[str, str] = {}
+    ll_secret = os.getenv("LOCALLOOP_INGEST_SECRET", "")
+    for kid in sender_key_ids("localloop"):
+        if ll_secret:
+            keys[kid] = ll_secret
     secret = os.getenv("HYBRIDCARD_INGEST_SECRET", "")
-    ids = [i.strip() for i in os.getenv("HYBRIDCARD_KEY_IDS", "hc-1").split(",") if i.strip()]
-    return {kid: secret for kid in ids if secret}
+    for kid in os.getenv("HYBRIDCARD_KEY_IDS", "hc-1").split(","):
+        if kid.strip() and secret:
+            keys[kid.strip()] = secret
+    return keys
+
+
+_SENDER_KEY_ENV = {"hybridcard": ("HYBRIDCARD_KEY_IDS", "hc-1"),
+                   "localloop": ("LOCALLOOP_KEY_IDS", "ll-1")}
+
+
+def sender_key_ids(sender: str) -> set[str]:
+    """Key ids that belong to one sender. A receiver accepts only its own
+    sender's ids, so a LocalLoop key can never sign a HybridCard event (or
+    the reverse). An id listed by both stays HybridCard's, as in load_keys()."""
+    env, default = _SENDER_KEY_ENV[sender]
+    ids = {kid.strip() for kid in os.getenv(env, default).split(",") if kid.strip()}
+    if sender == "localloop":
+        ids -= sender_key_ids("hybridcard")
+    return ids
 
 
 def verify(raw_body: bytes, headers, *, keys: dict[str, str] | None = None,

@@ -1307,6 +1307,7 @@
  },
  "/api/search?{\"lat\": -33.8908, \"lng\": 151.2743, \"q\": \"café near Bondi Beach\", \"radius_km\": 3}": {
   "message": "Here are 5 options for 'café near Bondi Beach': best match first, then most community reviews, then nearest. I don't pick favorites — you decide! ✨",
+  "pins": [],
   "query": "café near Bondi Beach",
   "results": [
    {
@@ -1385,6 +1386,7 @@
  },
  "/api/search?{\"lat\": -33.914, \"limit\": 10, \"lng\": 151.241, \"q\": \"vet\", \"radius_km\": 5}": {
   "message": "Here are 10 options for 'vet': best match first, then most community reviews, then nearest. I don't pick favorites — you decide! ✨",
+  "pins": [],
   "query": "vet",
   "results": [
    {
@@ -1533,6 +1535,7 @@
  },
  "/api/search?{\"limit\": 20, \"q\": \"dentist randwick\"}": {
   "message": "Here are 20 options for 'dentist randwick': best match first, then most community reviews, then nearest. I don't pick favorites — you decide! ✨",
+  "pins": [],
   "query": "dentist randwick",
   "results": [
    {
@@ -1821,6 +1824,7 @@
  },
  "/api/search?{\"q\": \"cafe\"}": {
   "message": "Here are 5 options for 'cafe': best match first, then most community reviews, then nearest. I don't pick favorites — you decide! ✨",
+  "pins": [],
   "query": "cafe",
   "results": [
    {
@@ -1899,6 +1903,7 @@
  },
  "/api/search?{\"q\": \"find me a good plumber in Coogee\"}": {
   "message": "Here are 5 options for 'find me a good plumber in Coogee': best match first, then most community reviews, then nearest. I don't pick favorites — you decide! ✨",
+  "pins": [],
   "query": "find me a good plumber in Coogee",
   "results": [
    {
@@ -1977,6 +1982,7 @@
  },
  "/api/search?{\"q\": \"where can I get pizza in surry hills\"}": {
   "message": "Here are 5 options for 'where can I get pizza in surry hills': best match first, then most community reviews, then nearest. I don't pick favorites — you decide! ✨",
+  "pins": [],
   "query": "where can I get pizza in surry hills",
   "results": [
    {
