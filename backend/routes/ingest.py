@@ -20,8 +20,8 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from models import BridgeEvent, Business, Deal, get_db
-from schemas import HybridCardCardPayload, HybridCardDealPayload
+from models import BridgeEvent, Business, Deal, LocalLoopPin, get_db
+from schemas import HybridCardCardPayload, HybridCardDealPayload, LocalLoopPinPayload
 from services import bridge_hmac
 from services.bridge_hmac import BridgeAuthError
 from services.correlation import emit_bridge
@@ -318,6 +318,92 @@ async def ingest_hybridcard_card(
     return _trace_result("hybridcard-card", event_type, payload.eventId, sender_ts, result)
 
 
+def _brain_sync_pin(pin_id: str, category: str, title: str, lat: float, lng: float,
+                    is_active: bool, hybrid_card_id: str | None, po_box: str | None,
+                    locality: str | None) -> None:
+    """Fire-and-forget TypeDB sync for a LocalLoop map pin. Never raises."""
+    try:
+        import sys
+        import os
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "brain"))
+        from sync import sync_pin  # type: ignore[import]
+        sync_pin(pin_id=pin_id, category=category, title=title, lat=lat, lng=lng,
+                 is_active=is_active, hybrid_card_id=hybrid_card_id, po_box=po_box,
+                 locality=locality)
+    except Exception as exc:
+        logger.warning("ingest pin brain sync failed: %s", _graph_failure_summary(exc))
+
+
+@router.post("/localloop-pin")
+async def ingest_localloop_pin(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    """Receiver for LocalLoop map posts (pin.upserted / pin.removed).
+
+    The map sends every pin that reaches or leaves the public map — news,
+    offers, sales, events and the rest — so Looper knows what each block
+    holds. Same envelope as the HybridCard receivers: HMAC over the raw
+    body, idempotent on eventId, the sender's updated_at orders retries,
+    active=false deactivates and never deletes.
+    """
+    raw = await _verified_raw_body(request, "localloop-pin")
+    try:
+        payload = LocalLoopPinPayload.model_validate_json(raw)
+    except ValidationError:
+        emit_bridge(receiver="localloop-pin", outcome="invalid_payload")
+        raise HTTPException(status_code=422, detail="invalid payload")
+
+    sender_ts = _parse_sender_ts(payload.updated_at)
+    event_type = "pin.upserted" if payload.active else "pin.removed"
+    if db.query(BridgeEvent).filter(BridgeEvent.event_id == payload.eventId).first():
+        return _trace_result("localloop-pin", event_type, payload.eventId, sender_ts,
+                             {"ok": True, "duplicate": True})
+
+    pin = db.query(LocalLoopPin).filter(LocalLoopPin.pin_id == payload.pin_id).first()
+    stale = (pin is not None and sender_ts is not None
+             and pin.source_updated_at is not None
+             and sender_ts < pin.source_updated_at)
+    if pin is None and not payload.active:
+        # A removal for a pin Looper never saw: nothing to deactivate. The
+        # event is still recorded so the sender's retries get their 200.
+        result = _record_event_and_commit(db, payload.eventId, event_type, raw)
+        return _trace_result("localloop-pin", event_type, payload.eventId, sender_ts, result)
+    if pin is None:
+        pin = LocalLoopPin(pin_id=payload.pin_id, lat=payload.lat, lng=payload.lng,
+                           category=payload.category, title=payload.title)
+        db.add(pin)
+    if not stale:
+        if payload.active:
+            # pin.removed may carry only the id; keep the last known content.
+            pin.category = payload.category
+            pin.subcategory = payload.subcategory
+            pin.title = payload.title
+            pin.summary = payload.summary
+            pin.locality = payload.locality
+            pin.place_name = payload.place_name
+            pin.po_box = payload.po_box
+            pin.lat = payload.lat
+            pin.lng = payload.lng
+            pin.hybrid_card_id = payload.hybrid_card_id
+            pin.business_name = payload.business_name
+            pin.public_url = payload.public_url
+            pin.expires_at = _parse_sender_ts(payload.expires_at)
+        pin.active = payload.active  # pin.removed => False; row kept
+        if sender_ts:
+            pin.source_updated_at = sender_ts
+
+    result = _record_event_and_commit(db, payload.eventId, event_type, raw, stale=stale)
+    if not result.get("duplicate") and not stale:
+        background_tasks.add_task(
+            _brain_sync_pin,
+            pin.pin_id, pin.category, pin.title or "", pin.lat, pin.lng,
+            bool(pin.active), pin.hybrid_card_id, pin.po_box, pin.locality,
+        )
+    return _trace_result("localloop-pin", event_type, payload.eventId, sender_ts, result)
+
+
 def _verify_status_signature(request: Request) -> None:
     """Same X-HC-* HMAC contract as POST ingest, over an empty body (looper#263)."""
     try:
@@ -345,6 +431,7 @@ def ingest_status(request: Request, db: Session = Depends(get_db)):
     active_deals = db.query(sa_func.count(Deal.id)).filter(Deal.active == True).scalar()
     card_businesses = (db.query(sa_func.count(Business.id))
                        .filter(Business.hybrid_card_id.is_not(None)).scalar())
+    active_pins = db.query(sa_func.count(LocalLoopPin.id)).filter(LocalLoopPin.active == True).scalar()
 
     return {
         "counts": {
@@ -353,6 +440,7 @@ def ingest_status(request: Request, db: Session = Depends(get_db)):
             "by_type": by_type,
             "active_deals": active_deals,
             "card_businesses": card_businesses,
+            "active_pins": active_pins,
         },
         "recent_events": [
             {

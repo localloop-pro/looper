@@ -1,5 +1,5 @@
 """LOOPER API — Pydantic Schemas"""
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import Any, Optional, List
 from datetime import datetime
 
@@ -32,9 +32,29 @@ class SearchResult(BaseModel):
     card_url: Optional[str] = None  # HybridCard public card link (never a ranking input)
 
 
+class SearchPin(BaseModel):
+    """A LocalLoop map post near the search point (news, offer, sale, ...).
+    Informational: pins never rank businesses (BRIDGE-CONTRACT-v1 §7)."""
+    pin_id: str
+    category: str
+    subcategory: Optional[str] = None
+    title: str
+    summary: Optional[str] = None
+    locality: Optional[str] = None
+    place_name: Optional[str] = None
+    po_box: Optional[str] = None
+    lat: float
+    lng: float
+    distance_km: Optional[float] = None
+    business_name: Optional[str] = None
+    public_url: Optional[str] = None
+    expires_at: Optional[datetime] = None
+
+
 class SearchResponse(BaseModel):
     query: str
     results: List[SearchResult]
+    pins: List[SearchPin] = []  # LocalLoop map posts near the point (additive, looper feed)
     message: str  # contextual message from LOOPER
     total_results: int
     # Set (km) only when nothing matched inside radius_km and the one
@@ -123,3 +143,39 @@ class HybridCardCardPayload(BaseModel):
     active: bool = True
     updated_at: Optional[str] = None
     rank_boost: bool = False
+
+
+class LocalLoopPinPayload(BaseModel):
+    """LocalLoop map → Looper pin feed (POST /api/ingest/localloop-pin).
+    Same envelope rules as the HybridCard receivers: X-HC-* HMAC over the raw
+    body, idempotent on eventId, updated_at orders retries, active=false
+    means the pin left the map. Unknown fields are ignored so the map can
+    grow the payload without a Looper release."""
+    model_config = ConfigDict(extra="ignore")
+
+    source: str = "localloop"
+    eventId: str = Field(..., min_length=1, max_length=64)
+    pin_id: str = Field(..., min_length=1, max_length=64)
+    # Required when active (a post on the map); optional for pin.removed,
+    # where the sender may only know the id of what left the map.
+    category: Optional[str] = Field(None, min_length=1, max_length=40)
+    subcategory: Optional[str] = Field(None, max_length=80)
+    title: Optional[str] = Field(None, min_length=1, max_length=200)
+    summary: Optional[str] = Field(None, max_length=1000)
+    locality: Optional[str] = Field(None, max_length=140)
+    place_name: Optional[str] = Field(None, max_length=180)
+    po_box: Optional[str] = Field(None, max_length=12)
+    lat: Optional[float] = Field(None, ge=-90.0, le=90.0, allow_inf_nan=False)
+    lng: Optional[float] = Field(None, ge=-180.0, le=180.0, allow_inf_nan=False)
+    hybrid_card_id: Optional[str] = Field(None, max_length=100)
+    business_name: Optional[str] = Field(None, max_length=200)
+    public_url: Optional[str] = Field(None, max_length=500)
+    expires_at: Optional[str] = None
+    active: bool = True
+    updated_at: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _active_pin_is_complete(self):
+        if self.active and None in (self.category, self.title, self.lat, self.lng):
+            raise ValueError("an active pin needs category, title, lat and lng")
+        return self

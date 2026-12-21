@@ -1,0 +1,49 @@
+# LOOPER — LocalLoop map post schema (migration 003)
+# Depends on 001_geo.tql and 002_business.tql.
+#
+# community_pin mirrors a post on the LocalLoop map (news, offer, sale,
+# event, job, food, accommodation, delivery). The transactional source of
+# truth is the LocalLoop platform (community.pin, keyed by pin_id); TypeDB
+# adds the block knowledge: which suburb the post sits in and, when a
+# business posted it, which business_entity it belongs to.
+#
+# ANTI-BIAS INVARIANT: a pin is information about a block, never a ranking
+# input for businesses.
+define
+
+  # ── New attributes ───────────────────────────────────────────────────────────
+
+  pin_id       sub attribute, value string;
+  pin_category sub attribute, value string;
+  title        sub attribute, value string;
+  po_box       sub attribute, value string;
+
+  # ── PO Box block ─────────────────────────────────────────────────────────────
+  # The owner's unit of place below the suburb: the "PO Box" label a post or
+  # card is filed under on the map (community.pin details.poBox). A geo_region
+  # like suburb, so blocks_inside/blocks_above and nearby work unchanged:
+  #   pin  located_in  po_box_block  located_in  suburb.
+  # Looper should know all there is to know about a block: every pin in it is
+  # reachable from it, and every pin names it through its po_box attribute.
+
+  po_box_block sub geo_region;
+
+  # ── Pin entity ───────────────────────────────────────────────────────────────
+
+  community_pin sub entity,
+    owns pin_id @key,
+    owns pin_category,
+    owns title,
+    owns po_box,
+    owns is_active,
+    owns latitude,
+    owns longitude,
+    plays located_in:contained,
+    plays posted_by:post;
+
+  business_entity plays posted_by:poster;
+
+  # posted_by: the business whose card or dashboard put the post on the map.
+  posted_by sub relation,
+    relates post,
+    relates poster;

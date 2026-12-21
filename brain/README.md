@@ -34,7 +34,7 @@ pip install -r requirements-brain.txt
 
 ```bash
 python brain/migrate.py
-# → applies 001_geo.tql and 002_business.tql (idempotent)
+# → applies 001_geo.tql, 002_business.tql and 003_community_pin.tql (idempotent)
 ```
 
 To see what would be applied without touching TypeDB:
@@ -85,6 +85,7 @@ Command (in Docker container): `python /app/looper/brain/full_sync.py`
 |------|---------|
 | `schema/001_geo.tql` | Geo hierarchy: World → Country → State → City → Suburb |
 | `schema/002_business.tql` | Business entity + serves_area / franchise / subsidiary |
+| `schema/003_community_pin.tql` | LocalLoop map post (news, offer, sale ...) in its suburb, linked to the business that posted it |
 | `data/suburbs.csv` | Seed data: 21 Eastern Suburbs + Byron Bay |
 | `migrate.py` | Schema migration runner (tracks applied in `.applied_migrations`) |
 | `seed_geo.py` | Seeds the geo hierarchy + nearby relations |

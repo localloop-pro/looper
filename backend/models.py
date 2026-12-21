@@ -159,6 +159,34 @@ class Deal(Base):
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 
+class LocalLoopPin(Base):
+    """A post on the LocalLoop map (news, offer, sale, event, ...) mirrored
+    through POST /api/ingest/localloop-pin so Looper knows what each block
+    holds. Keyed on the map's pin id. active=False means the pin left the
+    map (withdrawn, removed, hibernated) — the row is kept, never deleted."""
+    __tablename__ = "localloop_pins"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    pin_id = Column(String(64), nullable=False, unique=True, index=True)
+    category = Column(String(40), nullable=False, index=True)  # News, Offers, Sales, Events, ...
+    subcategory = Column(String(80))
+    title = Column(String(200), nullable=False)
+    summary = Column(Text)
+    locality = Column(String(140), index=True)
+    place_name = Column(String(180))
+    po_box = Column(String(12))  # the block label the owner chose on the map
+    lat = Column(Float, nullable=False)
+    lng = Column(Float, nullable=False)
+    hybrid_card_id = Column(String(100), index=True)  # owner's card when the post came from a business
+    business_name = Column(String(200))
+    public_url = Column(String(500))
+    expires_at = Column(DateTime)  # the map's own lifetime; expired pins stay out of answers
+    active = Column(Boolean, default=True)
+    source_updated_at = Column(DateTime)  # sender's updated_at (stale-event gate)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+
 class OnboardSmsSend(Base):
     """Ledger row for each onboard join-code SMS we attempt (rate + daily caps)."""
 
