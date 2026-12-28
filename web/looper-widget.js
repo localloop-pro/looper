@@ -64,6 +64,22 @@
 
   let searching = false;
   const SEARCH_TIMEOUT_MS = 15000;
+  // How long the browser's location question may stay unanswered before
+  // Looper searches without a location.
+  const LOCATION_WAIT_MS = 30000;
+
+  // The browser's own timeout only starts once permission is given, so an
+  // unanswered question needs this limit too. Resolves null for no location.
+  function getLocation() {
+    if (!navigator.geolocation) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), LOCATION_WAIT_MS);
+      const done = (coords) => { clearTimeout(timer); resolve(coords); };
+      try {
+        navigator.geolocation.getCurrentPosition(pos => done(pos.coords), () => done(null), { timeout: 5000 });
+      } catch (e) { done(null); }
+    });
+  }
 
   // Send query to LOOPER API
   async function askLooper(query) {
@@ -74,9 +90,11 @@
     input.disabled = true;
     send.disabled = true;
 
+    // The search clock starts after this step, not while the question is open.
+    const coords = await getLocation();
     const controller = new AbortController();
     let timer;
-    // Race the entire operation, including body parsing. Abort alone cannot
+    // Race the entire search, including body parsing. Abort alone cannot
     // guarantee settlement for every host fetch implementation.
     const deadline = new Promise((_, reject) => {
       timer = setTimeout(() => {
@@ -87,21 +105,11 @@
 
     try {
       const data = await Promise.race([deadline, (async () => {
-        let lat, lng;
-        if (navigator.geolocation) {
-          try {
-            const pos = await new Promise((resolve, reject) =>
-              navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 5000 })
-            );
-            lat = pos.coords.latitude;
-            lng = pos.coords.longitude;
-          } catch (e) { /* no location */ }
-        }
-        // A late location callback must not start a request after timeout.
-        if (controller.signal.aborted) throw new Error('Search cancelled');
         const params = new URLSearchParams({ q: query, limit: '5' });
-        if (lat) params.set('lat', lat);
-        if (lng) params.set('lng', lng);
+        if (coords) {
+          params.set('lat', coords.latitude);
+          params.set('lng', coords.longitude);
+        }
         const resp = await fetch(`${API_BASE}/search?${params}`, { signal: controller.signal });
         if (!resp.ok) throw new Error('Search unavailable');
         const payload = await resp.json();

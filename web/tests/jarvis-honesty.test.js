@@ -180,6 +180,23 @@ async function run(ok) {
       ok(`panel: ${field} ${JSON.stringify(bad)} not rendered`, !/View card|Website/.test(r.html), r.html);
     }
   }
+  // ---- contact details promised only when a result has a link -------------
+  const LINK = { card_url: GOOD };
+  for (const [intent, text] of [["connect", "who can help me with my garden"], ["booking", "book a table for dinner"]]) {
+    ok(`"${text}" routes to ${intent}`, Router.route(text).intent === intent, Router.route(text).intent);
+    for (const [label, rows, want] of [
+      ["no links", [{}, { website: "javascript:alert(1)" }], /No contact is listed yet/],
+      ["some links", [LINK, {}], /Some have a link.*others have no contact listed yet/],
+      ["all links", [LINK, { website: SITE }], /Use the link beside each name to get in touch/],
+    ]) {
+      const r = await boot(() => ({ status: 200, body: vets(rows) })).ask(text);
+      ok(`${intent}, ${label}: speech matches the results`, want.test(r.spoken), r.spoken);
+      ok(`${intent}, ${label}: no blanket promise`, !/any card|every card/i.test(r.spoken), r.spoken);
+      const bare = rows.filter((x) => x !== LINK && x.website !== SITE).length;
+      ok(`${intent}, ${label}: rows without a link say so`, r.html.split("No contact listed yet").length - 1 === bare, r.html);
+    }
+  }
+
   const dock = boot(() => ({ status: 200, body: vets([{ card_url: GOOD }, { website: SITE }, { card_url: "/x", website: SITE }]) }));
   const good = await dock.ask("find me a vet");
   ok("panel: localhost card_url kept verbatim", good.html.includes(`href="${GOOD}"`), good.html);

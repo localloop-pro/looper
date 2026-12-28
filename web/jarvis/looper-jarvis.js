@@ -61,9 +61,12 @@
     ],
     antiBias: "I don't pick favourites — the community's reviews decide, and the full list is on your screen.",
     superlative: "I don't do 'best' — I show you what locals actually say. ",
-    connectOutro: " Tap any card to see how to reach them — that's what the loop is for: locals helping locals.",
+    connectOutro: " That's what the loop is for: locals helping locals.",
     offersNote: " Deals change the size of a pin, never its rank — reviews always come first.",
-    bookingNote: " I can't make the booking for you yet, but every card has contact details.",
+    bookingNote: " I can't make the booking for you yet.",
+    contactAll: " Use the link beside each name to get in touch.",
+    contactSome: " Some have a link beside the name to get in touch. The others have no contact listed yet.",
+    contactNone: " No contact is listed yet.",
     help:
       "I'm Looper — the voice of your Local Loop map. You can say: find me a café. Any deals near me? " +
       "Who can help me with my garden? Take me to Bronte. Zoom in. Reset the map. " +
@@ -123,6 +126,12 @@
     // border-box: the 340px includes padding, so a phone panel stays on screen
     "#looper-jarvis .lj-panel{box-sizing:border-box;width:min(340px,calc(100vw - 36px));max-height:46vh;overflow-y:auto;background:rgba(10,12,18,.94);color:#e8ecf4;border:1px solid rgba(86,189,255,.35);border-radius:16px;padding:12px 14px;backdrop-filter:blur(14px);box-shadow:0 12px 40px rgba(0,0,0,.45);display:none;}",
     "#looper-jarvis .lj-panel.lj-open{display:block;}",
+    // stays in the corner while a long list scrolls; scroll-padding keeps a
+    // focused result clear of it
+    "#looper-jarvis .lj-panel{scroll-padding-top:44px;}",
+    "#looper-jarvis .lj-close{position:sticky;top:0;float:right;z-index:1;width:40px;height:40px;margin:-6px -8px 4px 8px;border:1px solid rgba(86,189,255,.35);border-radius:999px;background:#0a0c12;color:#e8ecf4;font-size:20px;line-height:1;cursor:pointer;}",
+    "#looper-jarvis .lj-close:focus-visible{outline:2px solid #7ddfff;outline-offset:-2px;}",
+    "#looper-jarvis .lj-option{clear:both;}",
     "#looper-jarvis .lj-msg{font-size:13.5px;line-height:1.45;margin:0 0 8px;}",
     "#looper-jarvis .lj-option{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;margin:6px 0;border:1px solid rgba(255,255,255,.09);border-radius:10px;background:rgba(255,255,255,.04);cursor:pointer;}",
     "#looper-jarvis .lj-option:hover{border-color:rgba(86,189,255,.6);}",
@@ -191,10 +200,16 @@
     S.ui.inputRow = wrap.querySelector("#lj-input-row");
     S.ui.input = wrap.querySelector("#lj-input");
     S.ui.send = wrap.querySelector("#lj-send");
-    wrap.querySelector("#lj-type").addEventListener("click", function () {
+    S.ui.type = wrap.querySelector("#lj-type");
+    S.ui.type.addEventListener("click", function () {
       S.ui.inputRow.classList.add("lj-open");
       S.ui.input.focus();
     });
+
+    S.ui.panel.addEventListener("click", function (e) {
+      if (e.target.closest(".lj-close")) dismissPanel();
+    });
+    S.ui.panel.addEventListener("keydown", function (e) { if (e.key === "Escape") dismissPanel(); });
 
     // smaller face on narrow phones so the dock fits beside the map UI
     var faceSize = (root.innerWidth && root.innerWidth <= 480) ? 88 : 118;
@@ -231,8 +246,24 @@
   }
 
   function showPanel(html) {
-    S.ui.panel.innerHTML = html;
+    S.ui.panel.innerHTML = '<button type="button" class="lj-close" aria-label="Close this panel">×</button>' + html;
     S.ui.panel.classList.add("lj-open");
+  }
+
+  // Hide the results/help panel and its pins.
+  function closePanel() {
+    Bus.clearResults();
+    S.ui.panel.classList.remove("lj-open");
+    S.ui.panel.innerHTML = "";
+    S.lastSearch = null;
+  }
+
+  // Closed by the person: the focused button is gone, so move focus to the dock.
+  function dismissPanel() {
+    closePanel();
+    S.reqSeq++; // a search still on its way must not reopen it
+    if (!S.speaking) settleUi();
+    S.ui.type.focus();
   }
 
   // Phones (looper#142): the open panel spans the map's width and covers its
@@ -690,7 +721,8 @@
       var siteHref = safeUrl(r.website);
       var link = cardUrl(r)
         ? '<a href="' + escapeHtml(cardUrl(r)) + '" target="_blank" rel="noopener">View card →</a>'
-        : (siteHref ? '<a href="' + escapeHtml(siteHref) + '" target="_blank" rel="noopener">Website →</a>' : "");
+        : (siteHref ? '<a href="' + escapeHtml(siteHref) + '" target="_blank" rel="noopener">Website →</a>'
+          : '<span class="lj-meta">No contact listed yet</span>');
       html +=
         '<div class="lj-option" data-i="' + i + '">' +
         '<div><button type="button" class="lj-name" aria-label="Show ' + escapeHtml(r.name) + ' on the map">' +
@@ -736,6 +768,13 @@
     return { prefix: prefix, within: widened ? " within " + fmtKm(widened) + " kilometres" : "" };
   }
 
+  // Promise a way to get in touch only for results that show a link.
+  function contactSpoken(results) {
+    var linked = results.filter(function (r) { return cardUrl(r) || safeUrl(r.website); }).length;
+    if (!linked) return PERSONA.contactNone;
+    return linked === results.length ? PERSONA.contactAll : PERSONA.contactSome;
+  }
+
   function speakResults(results, cmd, radiusKm, data) {
     var n = results.length;
     var where = radiusKm ? whereSpoken(results, radiusKm, data) : { prefix: "", within: "" };
@@ -748,9 +787,9 @@
       return bit;
     });
     var tail = "";
-    if (cmd.intent === "connect") tail = PERSONA.connectOutro;
+    if (cmd.intent === "connect") tail = contactSpoken(results) + PERSONA.connectOutro;
     else if (cmd.intent === "offers") tail = PERSONA.offersNote;
-    else if (cmd.intent === "booking") tail = PERSONA.bookingNote;
+    else if (cmd.intent === "booking") tail = PERSONA.bookingNote + contactSpoken(results);
     speak(lead + names.join(". ") + ". " + PERSONA.antiBias + tail);
   }
 
@@ -947,10 +986,7 @@
       case "suburb":
         // plain navigation: stale result markers/cards would read as
         // belonging to the destination — clear them like reset does
-        Bus.clearResults();
-        S.ui.panel.classList.remove("lj-open");
-        S.ui.panel.innerHTML = "";
-        S.lastSearch = null;
+        closePanel();
         if (cmd.coords) Bus.flyTo(cmd.coords.lng, cmd.coords.lat, cmd.coords.zoom);
         speak("Taking you to " + cmd.suburb + ".");
         return;

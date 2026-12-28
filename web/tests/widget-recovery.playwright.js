@@ -90,12 +90,18 @@ const assert = require('node:assert/strict');
         assert(!(await page.locator('#looper-chat').innerText()).includes('STALE'));
         assert((await page.locator('.looper-bot').last().innerText()).includes('Retry succeeded'));
       }
-      // The whole attempt is bounded even when the host ignores geolocation timeout.
+      // An unanswered location question is no connection error, and after 30 s
+      // the search goes ahead without a location.
       await page.evaluate(() => { navigator.geolocation.getCurrentPosition = ok => { window.lateLocation = ok; }; });
       const count = await page.evaluate(() => requests.length);
-      await submit(); await page.clock.runFor(15001); await restored();
+      const before = await page.locator('.looper-bot').count();
+      await submit(); await page.clock.runFor(20000);
+      assert.equal(await page.locator('.looper-bot').count(), before);
+      await page.clock.runFor(10001);
+      assert.equal(await page.evaluate(() => requests.length), count + 1);
+      await reply(success); await restored();
       await page.evaluate(() => lateLocation({coords:{latitude:1,longitude:1}}));
-      assert.equal(await page.evaluate(() => requests.length), count);
+      assert.equal(await page.evaluate(() => requests.length), count + 1);
       await input.focus(); await page.keyboard.press('Tab');
       assert(await send.evaluate(el => el === document.activeElement));
       const bounds = await page.locator('#looper-panel').boundingBox();
