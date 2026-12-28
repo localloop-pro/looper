@@ -128,6 +128,26 @@ def test_first_event_with_listing_id_takes_over_the_old_row(client, db):
     assert (row.listing_id, row.active) == ("job-a", False)
 
 
+@pytest.mark.parametrize("had_old_row", [True, False])
+def test_late_event_without_listing_id_cannot_reopen_a_closed_listing(client, db, had_old_row):
+    if had_old_row:
+        send(client)
+    send(client, eventId="l-2", listing_id="job-a", updated_at="2026-12-21T00:00:00.000Z")
+    send(client, eventId="l-3", listing_id="job-a", title="Head barista", active=False,
+         updated_at="2026-12-22T00:00:00.000Z")
+    late = send(client, eventId="l-4", updated_at="2026-12-20T12:00:00.000Z")
+    assert late.json()["stale"] is True
+    row = db.query(HybridCardListing).one()
+    assert (row.listing_id, row.title, row.active) == ("job-a", "Head barista", False)
+
+
+def test_new_listing_id_with_a_reused_title_is_its_own_listing(client, db):
+    send(client)
+    send(client, eventId="l-2", listing_id="job-a", updated_at="2026-12-21T00:00:00.000Z")
+    send(client, eventId="l-3", listing_id="job-b", updated_at="2026-12-22T00:00:00.000Z")
+    assert {r.listing_id for r in db.query(HybridCardListing).all()} == {"job-a", "job-b"}
+
+
 @pytest.mark.parametrize("bad", [
     {"rank_boost": True}, {"event_kind": "event"}, {"source": "other"},
     {"title": ""}, {"hybrid_card_id": ""}, {"eventId": ""}, {"lat": 91}, {"active": None},

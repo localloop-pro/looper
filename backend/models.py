@@ -199,6 +199,9 @@ class HybridCardListing(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     listing_key = Column(String(64), nullable=False, unique=True, index=True)
     listing_id = Column(String(64))  # sender's stable id; NULL until HybridCard sends one
+    # Title-based key the row was created under. Never changed, so a late event
+    # sent before ids existed still finds a row that now has a listing_id.
+    pre_id_key = Column(String(64), nullable=False, index=True)
     kind = Column(String(20), nullable=False, index=True)  # job, rental, giftcard
     hybrid_card_id = Column(String(100), nullable=False, index=True)
     title = Column(String(200), nullable=False)

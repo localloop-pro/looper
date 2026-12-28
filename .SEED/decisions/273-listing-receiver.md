@@ -7,7 +7,9 @@
   ledger keeps only the known fields, so stray personal data is not stored.
 - Identity: `listing_id` when sent. Otherwise card + kind + title + category,
   compared exactly, because the sender withdraws a renamed job by its old title
-  and category. The first event with an id takes over the older row.
+  and category. The first event with an id takes over the older row,
+  and `pre_id_key` keeps its old identity, so a late event without an id cannot
+  reopen a listing that was closed by id.
 - Known limits until HybridCard changes: two listings with the same card, kind,
   title and category share one row; rentals never send `active:false`; an
   unpublished card sends no listing events, so any future reader must also check

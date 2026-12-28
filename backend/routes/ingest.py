@@ -426,18 +426,18 @@ async def ingest_hybridcard_listing(request: Request, db: Session = Depends(get_
         return _trace_result("hybridcard-listing", event_type, payload.eventId, sender_ts,
                              {"ok": True, "duplicate": True})
 
-    listing, key = find_listing(db, payload)
+    listing, key, fallback_key = find_listing(db, payload)
     stale = (listing is not None and sender_ts is not None
              and listing.source_updated_at is not None
              and sender_ts < listing.source_updated_at)
     if listing is None:
         # Also for a removal: the inactive row makes a late, older upsert stale
         # instead of bringing a closed listing back.
-        listing = HybridCardListing()
+        listing = HybridCardListing(pre_id_key=fallback_key)
         db.add(listing)
     if not stale:
         listing.listing_key = key
-        listing.listing_id = payload.listing_id
+        listing.listing_id = payload.listing_id or listing.listing_id
         listing.kind = payload.event_kind
         listing.hybrid_card_id = payload.hybrid_card_id
         listing.title = payload.title
