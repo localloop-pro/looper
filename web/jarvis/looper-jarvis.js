@@ -261,6 +261,8 @@
   // Closed by the person: the focused button is gone, so move focus to the dock.
   function dismissPanel() {
     closePanel();
+    S.reqSeq++; // a search still on its way must not reopen it
+    if (!S.speaking) settleUi();
     S.ui.type.focus();
   }
 

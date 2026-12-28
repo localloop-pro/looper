@@ -503,6 +503,20 @@ const MIXED_VETS = {
         console.log(tag + ":", JSON.stringify(after));
         if (after.shown || after.pins || after.focus !== "lj-type") errors.push(tag + " failed: " + JSON.stringify(after));
       }
+      // Closed while a search is still on its way: the late answer stays away.
+      const late = await cl.evaluate(async () => {
+        LooperJarvis.ask("help");
+        window.__searchFor = () => ({ delayMs: 200 });
+        LooperJarvis.ask("find me a cafe");
+        document.querySelector("#lj-panel .lj-close").click();
+        await new Promise((r) => setTimeout(r, 600));
+        return {
+          shown: document.getElementById("lj-panel").getBoundingClientRect().height,
+          pins: window.__pins, status: document.getElementById("lj-status").textContent,
+        };
+      });
+      console.log("close during search " + vp.width + "px:", JSON.stringify(late));
+      if (late.shown || late.pins || !/^Tap my face/.test(late.status)) errors.push("late answer reopened the panel: " + JSON.stringify(late));
       await cl.close();
     }
 
