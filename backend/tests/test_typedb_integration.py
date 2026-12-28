@@ -389,3 +389,24 @@ def test_a_state_with_no_clock_never_replaces_one_that_has_a_clock(brain_sync):
     _pin(brain_sync, "pin-null", is_active=False, updated_at="2026-12-20T01:00:00.000002Z")
     _pin(brain_sync, "pin-null", is_active=True, updated_at=None)
     assert graph_rows(active, "a") == [(False,)]
+
+
+def test_zone_markers_link_to_their_own_suburb(typedb_database):
+    from brain import sync_zones
+
+    def row(marker_id, name, members, **over):
+        return {"marker_id": marker_id, "name": name, "postcode": "2026", "lat": -33.89, "lng": 151.27,
+                "stats_source": "database",
+                "totals": {"members": members, "services": 0, "deals": 1, "activities": 2}, **over}
+
+    rows = [row("m-bondi", "Bondi", 1), row("m-beach", "Bondi Beach", 2), row("m-tama", "Tamarama", 3)]
+    linked = ("match $z isa zone_marker, has marker_id $id, has member_total $n; $s isa suburb, has name $s_name; "
+              "located_in (contained: $z, container: $s);")
+    for _ in range(2):  # safe to re-run
+        assert sync_zones.sync(sync_zones.parse({"zones": rows})) == 0
+    assert sorted(graph_rows(linked, "id", "s_name", "n")) == [
+        ("m-beach", "Bondi Beach", 2), ("m-bondi", "Bondi", 1), ("m-tama", "Tamarama", 3)]
+    # A total that stops being counted becomes unknown, and a removed marker is switched off.
+    assert sync_zones.sync(sync_zones.parse({"zones": [row("m-bondi", "Bondi", 1, stats_source=None), rows[1]]})) == 1
+    assert sorted(graph_rows(linked, "id", "n")) == [("m-beach", 2), ("m-tama", 3)]
+    assert graph_rows("match $z isa zone_marker, has marker_id $id, has is_active false;", "id") == [("m-tama",)]

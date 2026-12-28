@@ -1,0 +1,35 @@
+# LOOPER — Local Loop zone marker schema (migration 006)
+# Depends on 001_geo.tql and 002_business.tql. Written for TypeQL 3.x.
+#
+# zone_marker is one Local Loop zone as the owner published it on the map, keyed
+# by the map's own marker_id and filed in one suburb by that suburb's slug:
+#   zone_marker  located_in  suburb.
+# Zones that share a postcode (Bondi, Bondi Beach, Tamarama) stay separate.
+#
+# The LocalLoop platform counts the totals; TypeDB holds a copy. A total the
+# platform did not give has no attribute at all: unknown is never stored as 0.
+# Totals are aggregates only. No member is named or linked here.
+#
+# ANTI-BIAS INVARIANT: zone totals describe a place, never a ranking input.
+define
+
+  attribute marker_id, value string;
+  attribute member_total, value integer;
+  attribute service_total, value integer;
+  attribute offer_total, value integer;
+  attribute activity_total, value integer;
+  attribute zone_read_at, value string;
+
+  entity zone_marker,
+    owns marker_id @key,
+    owns name,
+    owns postcode,
+    owns latitude,
+    owns longitude,
+    owns is_active,
+    owns member_total,
+    owns service_total,
+    owns offer_total,
+    owns activity_total,
+    owns zone_read_at,
+    plays located_in:contained;
