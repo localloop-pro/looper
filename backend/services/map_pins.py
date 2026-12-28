@@ -8,6 +8,7 @@ and its static anti-bias guard.
 """
 import re
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
@@ -26,18 +27,37 @@ PIN_CATEGORY_WORDS = {
     "food": "Food", "delivery": "Fetch_Deliveries", "deliveries": "Fetch_Deliveries",
 }
 PIN_LIMIT = 10
+AREA_PAGE = "https://localloop.ai/listings.html?place="
+
+# "Bondi NSW 2026" is in Bondi. "Bondi Beach" and "Bondi Junction" are not.
+# The map uses the same rule (server/platform/zone-fan-stats.mjs).
+_PLACE_TAIL = re.compile(r"\s+(?:nsw|new south wales|act|vic|victoria|qld|queensland|sa|south australia|"
+                         r"wa|western australia|tas|tasmania|nt|northern territory|\d{4})(?:\s.*)?$")
+
+
+def in_suburb(locality: str | None, suburb: str) -> bool:
+    """Exact area match, so listings never bleed between neighbouring blocks."""
+    want = " ".join((fold_accents(suburb) or "").split())
+    parts = (" ".join(part.split()) for part in (fold_accents(locality) or "").split(","))
+    return any(part == want or _PLACE_TAIL.sub("", part) == want for part in parts)
+
+
+def area_url(suburb: str) -> str:
+    """The area's own public listings page on the map."""
+    return AREA_PAGE + quote(suburb)
 
 
 def nearby(db: Session, search_tokens: list, category: str | None,
            lat: float | None, lng: float | None, radius_km: float,
            limit: int, haversine_km,
-           place_tokens: list | None = None) -> list[SearchPin]:
+           place_tokens: list | None = None, area=None) -> list[SearchPin]:
     """LocalLoop map posts that match the question and sit inside the radius.
 
     A category word ("news", "deals") selects that category; any other word
     must appear in the pin's title, summary, locality, place or subcategory.
-    When the question names a place and gives no position, the pin must be
-    in that place. Expired and inactive pins are left out. Sorted by distance, then newest:
+    When the question names a suburb (`area`, services/blocks.py), or names a
+    place and gives no position, the pin must be in exactly that suburb; the
+    radius does not apply. "What's on in Bondi?" lists everything active there. Expired and inactive pins are left out. Sorted by distance, then newest:
     never by who posted or paid (BRIDGE-CONTRACT-v1 §7)."""
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     query = (db.query(LocalLoopPin)
@@ -48,12 +68,13 @@ def nearby(db: Session, search_tokens: list, category: str | None,
     if category in PIN_CATEGORY_WORDS.values():
         wanted.add(category)
     subject = [t for t in search_tokens if t not in PIN_CATEGORY_WORDS]
-    if not wanted and not subject:
+    everything = bool(area and area.everything and not wanted)
+    if not wanted and not subject and not everything:
         return []
     if wanted:
         query = query.filter(LocalLoopPin.category.in_(sorted(wanted)))
     rows = []
-    if subject:
+    if subject and not everything:
         conditions = []
         for term in subject:
             pattern = f"%{term}%"
@@ -61,23 +82,22 @@ def nearby(db: Session, search_tokens: list, category: str | None,
                            LocalLoopPin.place_name, LocalLoopPin.subcategory):
                 conditions.append(func.fold_accents(column).like(pattern))
         rows = query.filter(or_(*conditions)).all()
-    if not rows and wanted:
+    if not rows and (wanted or everything):
         # "any news around here": the filler words matched no pin text, so
         # the category word alone decides.
         rows = query.all()
 
     found = []
     for pin in rows:
-        if place_tokens and lat is None:
-            # "news in Bondi" with no position: the named place decides.
-            # The venue name is not a place: "Bondi Pizza" can be in Byron Bay.
-            where = re.findall(r"\w+", fold_accents(pin.locality) or "")
-            if not all(word in where for word in place_tokens):
-                continue
+        # The named place decides. The venue name is not a place: "Bondi Pizza"
+        # can be in Byron Bay.
+        named = area.name if area else " ".join(place_tokens or []) if lat is None else ""
+        if named and not in_suburb(pin.locality, named):
+            continue
         distance = None
         if lat is not None and lng is not None:
             distance = haversine_km(lat, lng, pin.lat, pin.lng)
-            if distance > radius_km:
+            if distance > radius_km and not area:
                 continue
         found.append((distance, pin))
     found.sort(key=lambda item: (item[0] if item[0] is not None else 999.0,

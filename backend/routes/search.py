@@ -204,6 +204,7 @@ def search_businesses(
         query = query.filter(Business.category == category)
 
     question = blocks.read_question(ask) if ask else None
+    area = blocks.read_area(ask) if ask else None
     answer = None
     if question:
         answer = blocks.find_answer(
@@ -346,7 +347,7 @@ def search_businesses(
     # beside the businesses, never ranked against them.
     pins = map_pins.nearby(db, search_tokens, category, lat, lng,
                            widened_to_km or radius_km, limit, haversine_km,
-                           place_tokens=place_tokens)
+                           place_tokens=place_tokens, area=area)
     if not answer and not ranked and pins:
         message = map_pins.pins_only_message(pins)
 
@@ -364,6 +365,7 @@ def search_businesses(
         widened_to_km=widened_to_km,
         **({"place": blocks.describe([question.block])[0],
             "found_in": blocks.describe(answer.found_in)} if answer else {}),
+        **({"listings_url": map_pins.area_url(area.name), "area": area.name} if area else {}),
     )
 
 
