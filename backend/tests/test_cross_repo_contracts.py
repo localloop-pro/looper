@@ -10,6 +10,7 @@ test here fails, a live caller in another repo breaks — fix Looper, or file a
 Pinned sources:
   HC  = localloop-pro/hybridcard-v2      @ 55b7ced413f0e01a53517c17809387dafd81851f
   MAP = localloop-pro/localloop.pro-main @ 761d3a124dd4965c3454dc28e6050ebfbf7f2b36
+C11 (listings) is newer code, so it pins its own HybridCard commit, HC_LISTING.
 """
 import json
 import time
@@ -18,10 +19,11 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 
-from models import BridgeEvent, Business, Deal, Review, User
+from models import BridgeEvent, Business, Deal, HybridCardListing, Review, User
 from services import bridge_hmac
 
 HC = "https://github.com/localloop-pro/hybridcard-v2/blob/55b7ced413f0e01a53517c17809387dafd81851f"
+HC_LISTING = "https://github.com/localloop-pro/hybridcard-v2/blob/9b7a5362b328714753b5e99fa59a76b791773563"
 MAP = "https://github.com/localloop-pro/localloop.pro-main/blob/761d3a124dd4965c3454dc28e6050ebfbf7f2b36"
 
 
@@ -174,6 +176,62 @@ def test_c2_card_payload_at_deal_url_is_rejected_today(client, db):
     assert r.status_code == 422
     assert db.query(BridgeEvent).count() == 0
     assert db.query(Business).count() == 0
+
+
+# ── C11: HybridCard jobs / rentals / gift cards → /api/ingest/hybridcard-listing
+# Same drain as C1/C2, so the sender again reads only res.ok / res.status.
+
+def hc_listing_payload(**overrides) -> dict:
+    """buildListingPayload() output, field for field, in emit order, for a
+    published job. Sources: {HC_LISTING}/src/lib/bridge/payload.ts#L433-L473;
+    values from {HC_LISTING}/src/lib/jobs/service.ts#L66-L87"""
+    payload = {
+        "source": "hybridcard",
+        "event_kind": "job",
+        "eventId": "2d0f8e3a-8c65-4e77-9f30-3b4c5d6e7f80",
+        "hybrid_card_id": "66f1a2b3c4d5e6f708192a3b",
+        "title": "Weekend barista, café floor",
+        "category": "General",
+        "lat": -33.8908,
+        "lng": 151.2748,
+        "public_card_url": "https://hybridcard.ai/c/bondi-contract-cafe/listings",
+        "active": True,
+        "updated_at": "2026-12-20T00:00:00.000Z",
+        "rank_boost": False,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_c11_hybridcard_job_listing_real_shape_is_2xx(client, db):
+    r = hc_post(client, "/api/ingest/hybridcard-listing", hc_listing_payload())
+    assert 200 <= r.status_code < 300, r.text
+    row = db.query(HybridCardListing).one()
+    assert (row.kind, row.title, row.active) == ("job", "Weekend barista, café floor", True)
+    assert row.public_card_url == "https://hybridcard.ai/c/bondi-contract-cafe/listings"
+
+
+def test_c11_hybridcard_rental_without_coords_is_2xx(client, db):
+    # createRental() passes no lat/lng, so buildListingPayload leaves both out.
+    # Source: {HC_LISTING}/src/lib/rentals/service.ts#L42-L49
+    r = hc_post(client, "/api/ingest/hybridcard-listing",
+                hc_listing_payload(event_kind="rental", category="chair", lat=None, lng=None))
+    assert r.status_code == 200, r.text
+
+
+def test_c11_hybridcard_listing_empty_category_is_2xx(client, db):
+    # jobShape.category is z.string().max(60): the sender allows "".
+    r = hc_post(client, "/api/ingest/hybridcard-listing", hc_listing_payload(category=""))
+    assert r.status_code == 200, r.text
+
+
+def test_c11_hybridcard_job_closed_deactivates_not_deletes(client, db):
+    # closeJob(): same payload, active:false, new eventId, later updated_at.
+    hc_post(client, "/api/ingest/hybridcard-listing", hc_listing_payload())
+    closed = hc_listing_payload(eventId="2d0f8e3a-0000-4e77-9f30-3b4c5d6e7f80", active=False,
+                                updated_at="2026-12-21T00:00:00.000Z")
+    assert hc_post(client, "/api/ingest/hybridcard-listing", closed).status_code == 200
+    assert db.query(HybridCardListing).one().active is False
 
 
 # ── shared read fixture ───────────────────────────────────────────────────
