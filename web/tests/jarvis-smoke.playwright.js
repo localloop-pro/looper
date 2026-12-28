@@ -471,6 +471,41 @@ const MIXED_VETS = {
     await phone.close();
     }
 
+    // 10. The results and help panels can be closed by touch and keyboard:
+    // panel and pins go away and focus lands on a visible dock button.
+    for (const vp of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+      const cl = await browser.newPage({ viewport: vp });
+      cl.setDefaultTimeout(10_000);
+      cl.on("pageerror", (e) => errors.push("close pageerror: " + e.message));
+      await cl.goto("http://127.0.0.1:8088/tests/jarvis-harness.html?defer=1");
+      await cl.evaluate(() => {
+        window.__pins = 0;
+        const Marker = function () {
+          return { setLngLat() { return this; }, addTo() { window.__pins++; return this; }, remove() { window.__pins--; } };
+        };
+        LooperJarvis.init({ map: window.fakeMap, apiBase: "http://stub", markerLib: { Marker } });
+      });
+      const close = cl.getByRole("button", { name: "Close this panel" });
+      for (const [text, how] of [["find me a cafe", "click"], ["find me a cafe", "Enter"], ["find me a cafe", "Escape"], ["help", "click"]]) {
+        const tag = "close " + vp.width + "px '" + text + "' by " + how;
+        await cl.evaluate((t) => { LooperJarvis.ask(t); }, text);
+        if (text !== "help") {
+          await cl.waitForFunction(() => window.__pins === 3);
+          // still reachable at the end of a long list
+          await cl.$eval("#lj-panel", (el) => { el.scrollTop = el.scrollHeight; });
+        }
+        if (how === "click") await close.click();
+        else { await close.focus(); await cl.keyboard.press(how); }
+        const after = await cl.evaluate(() => ({
+          shown: document.getElementById("lj-panel").getBoundingClientRect().height,
+          pins: window.__pins, focus: document.activeElement.id,
+        }));
+        console.log(tag + ":", JSON.stringify(after));
+        if (after.shown || after.pins || after.focus !== "lj-type") errors.push(tag + " failed: " + JSON.stringify(after));
+      }
+      await cl.close();
+    }
+
     console.log("errors:", errors.length ? errors : "none");
     if (errors.length) throw new Error("Jarvis smoke failed: " + errors.join("; "));
   } finally {
