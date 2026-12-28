@@ -28,6 +28,12 @@ def titles(client, db):
 
 @pytest.mark.parametrize(("ask", "q", "expected"), [
     ("what's on in Bondi?", "Bondi", ["Half price coffee", "Street fair"]),
+    # q as web/jarvis/voice-command-router.js sends it.
+    ("what's on in Bondi?", "what's on events", ["Half price coffee", "Street fair"]),
+    ("what's happening in Bondi?", "news", ["Half price coffee", "Street fair"]),
+    ("show me all listings in Bondi", "all listings", ["Half price coffee", "Street fair"]),
+    ("show me everything in Bondi", "everything", ["Half price coffee", "Street fair"]),
+    ("any offers in Bondi", "offers", ["Half price coffee"]),
     ("show me the listings in Bondi Beach", "listings", ["Beach markets"]),
     ("what is active in Tamarama", "active", ["Clifftop yoga"]),
     ("any news in Bondi", "news", ["Street fair"]),

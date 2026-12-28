@@ -135,7 +135,10 @@ somewhere suggest take tell that the there these this to today tonight top up
 us want was we what whats where wheres which who with would you
 """.split())
 # "What listings are active in Bondi?" asks for everything there.
-_ANYTHING = frozenset("active activity area block happening listed listing listings new posts whats".split())
+_ANYTHING = frozenset("""
+active activity all area block every everything going happening listed listing
+listings new posts whats
+""".split())
 _DISTANCE = re.compile(r"\b\d+(?:\.\d+)?\s*(?:k|km|kms|kilomet\w+|m|met\w+)\b")
 
 

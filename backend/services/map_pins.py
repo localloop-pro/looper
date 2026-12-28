@@ -68,7 +68,11 @@ def nearby(db: Session, search_tokens: list, category: str | None,
     if category in PIN_CATEGORY_WORDS.values():
         wanted.add(category)
     subject = [t for t in search_tokens if t not in PIN_CATEGORY_WORDS]
-    everything = bool(area and area.everything and not wanted)
+    # The person's own words win over a category the app guessed from them:
+    # Jarvis sends "what's on in Bondi?" as q="what's on events".
+    everything = bool(area and area.everything and not category)
+    if everything:
+        wanted = set()
     if not wanted and not subject and not everything:
         return []
     if wanted:
