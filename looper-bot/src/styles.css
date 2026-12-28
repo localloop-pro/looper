@@ -148,6 +148,18 @@ button:disabled {
   padding: 18px;
 }
 
+.face-notice p {
+  max-width: 420px;
+  max-height: 96px;
+  margin: 12px 0 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  color: #ffd9de;
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: center;
+}
+
 .face {
   position: relative;
   display: grid;
