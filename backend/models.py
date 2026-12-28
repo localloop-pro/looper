@@ -187,6 +187,33 @@ class LocalLoopPin(Base):
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 
+class HybridCardListing(Base):
+    """A HybridCard job, rental or gift card mirrored through
+    POST /api/ingest/hybridcard-listing (looper#273). listing_key says which
+    listing an event is about (services/listing_identity.py). active=False
+    means the listing was withdrawn; the row is kept, never deleted. No
+    public route reads this table: making listings searchable is an owner
+    decision."""
+    __tablename__ = "hybridcard_listings"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    listing_key = Column(String(64), nullable=False, unique=True, index=True)
+    listing_id = Column(String(64))  # sender's stable id; NULL until HybridCard sends one
+    kind = Column(String(20), nullable=False, index=True)  # job, rental, giftcard
+    hybrid_card_id = Column(String(100), nullable=False, index=True)
+    title = Column(String(200), nullable=False)
+    category = Column(String(100), nullable=False)
+    employment_type = Column(String(40))  # jobs, once the sender adds it
+    rental_kind = Column(String(40))  # rentals, once the sender adds it
+    lat = Column(Float)  # rentals carry no coordinates today
+    lng = Column(Float)
+    public_card_url = Column(String(500))
+    active = Column(Boolean, nullable=False, default=True)
+    source_updated_at = Column(DateTime)  # sender's updated_at (stale-event gate)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+
 class OnboardSmsSend(Base):
     """Ledger row for each onboard join-code SMS we attempt (rate + daily caps)."""
 
