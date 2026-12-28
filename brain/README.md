@@ -36,7 +36,7 @@ The driver must match the server's minor version (a 3.12 driver cannot talk to a
 
 ```bash
 python brain/migrate.py
-# → applies 001_geo.tql, 002_business.tql, 003_goes_with.tql and 004_community_pin.tql (idempotent)
+# → applies 001_geo.tql, 002_business.tql, 003_goes_with.tql, 004_community_pin.tql and later files (idempotent)
 ```
 
 To see what would be applied without touching TypeDB:
@@ -120,6 +120,8 @@ Command (in Docker container): `python /app/looper/brain/full_sync.py`
 | `seed_goes_with.py` | Loads the category pairs |
 | `client.py` | The one place that connects to TypeDB (login, encryption, timeouts) |
 | `sync.py` | Per-event sync (called from ingest.py as BackgroundTask) |
+| `schema/006_zone_marker.tql` | Local Loop zone marker (keyed by the map's `marker_id`) filed in its suburb, with its totals |
+| `sync_zones.py` | Reads the public LocalLoop zone list and links each marker to its suburb. `--dry-run` shows it without writing |
 | `full_sync.py` | Nightly full sync CLI |
 
 ## Acceptance (F2.1)

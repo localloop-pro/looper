@@ -69,6 +69,10 @@ class SearchResponse(BaseModel):
     # the place asked about, and the block(s) the results are in.
     place: Optional[PlaceBlock] = None
     found_in: Optional[List[PlaceBlock]] = None
+    # Sent only when `ask` is about one suburb: its name and its own public
+    # listings page on the map.
+    area: Optional[str] = None
+    listings_url: Optional[str] = None
 
 
 class SubmitReviewRequest(BaseModel):

@@ -675,6 +675,13 @@
     return safeUrl(r.card_url);
   }
 
+  // The suburb's own listings page, when the question was about one suburb.
+  function areaLink(data) {
+    var href = safeUrl(data && data.listings_url);
+    return href && data.area ? '<p class="lj-msg"><a href="' + escapeHtml(href) + '">See all ' +
+      escapeHtml(data.area) + " listings →</a></p>" : "";
+  }
+
   function optionsHtml(results, headline) {
     var html = '<p class="lj-msg">' + escapeHtml(headline) + "</p>";
     results.forEach(function (r, i) {
@@ -813,7 +820,7 @@
         // ("No one's listed for 'vet' within 10 km yet.")
         var none = (data && data.message) || pick(PERSONA.noResults);
         var renderStart = performance.now();
-        showPanel('<p class="lj-msg">' + escapeHtml(none) + "</p>");
+        showPanel('<p class="lj-msg">' + escapeHtml(none) + "</p>" + areaLink(data));
         var render_ms = performance.now() - renderStart;
         var to_speech_ms = performance.now() - turnStart;
         recordTiming({ intent: cmd.intent, rid: timingMeta.rid, cache: timingMeta.cache, status: timingMeta.status,
@@ -824,7 +831,7 @@
       }
       // panel first: the pins are fitted around its final size (looper#142)
       var renderStart = performance.now();
-      showPanel(optionsHtml(results, data.message || "Here's what the loop knows:"));
+      showPanel(optionsHtml(results, data.message || "Here's what the loop knows:") + areaLink(data));
       var render_ms = performance.now() - renderStart;
       wireOptionClicks(results);
       Bus.showResults(results);

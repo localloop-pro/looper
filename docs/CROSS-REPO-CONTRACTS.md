@@ -57,6 +57,12 @@ that has an answer (suburb, council, city, state, country), and the response add
 when no place answers, the request and response are exactly as before. A map that
 sends `ask` to an older Looper is safe: it is ignored.
 
+When `ask` is about one suburb the response also adds `area` (its name) and
+`listings_url`, that suburb's public listings page on the map
+(`https://localloop.ai/listings.html?place=<suburb>`), and `pins` holds only posts
+in exactly that suburb: a Bondi Beach post never answers for Bondi. "What's on in
+Bondi?" returns everything active there.
+
 **Coordinate bounds on public reads (looper#95).** `/api/search`, `/api/businesses`, `/api/discover`, `/api/pins` and `/api/tourist-info` now answer 422 for a `lat`/`lng` that is not finite or outside -90..90 / -180..180 (and `/api/businesses` / `/api/pins` for `radius_km` outside >0..5000); the map and HybridCard only send real coordinates, so no caller changes.
 
 ### Looper routes with no caller in the other repos

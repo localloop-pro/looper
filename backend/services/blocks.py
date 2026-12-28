@@ -134,6 +134,11 @@ on open or our out place places please recommend right see show some something
 somewhere suggest take tell that the there these this to today tonight top up
 us want was we what whats where wheres which who with would you
 """.split())
+# "What listings are active in Bondi?" asks for everything there.
+_ANYTHING = frozenset("""
+active activity all area block every everything going happening listed listing
+listings new posts whats
+""".split())
 _DISTANCE = re.compile(r"\b\d+(?:\.\d+)?\s*(?:k|km|kms|kilomet\w+|m|met\w+)\b")
 
 
@@ -167,6 +172,25 @@ def read_question(text: str) -> Question | None:
         for term in group:
             term.anywhere = False  # whole-word starts only: "hair" is not "chair"
     return Question(block, " ".join(subject), groups)
+
+
+class Area(NamedTuple):
+    name: str         # "Bondi Beach"
+    everything: bool  # "what's on in Bondi Beach?": no particular thing asked for
+
+
+def read_area(text: str) -> Area | None:
+    """The one suburb a question is about, whether or not it names a thing."""
+    folded = (fold_accents(text) or "").replace("'", "").replace("\u2019", "")
+    if _DISTANCE.search(folded):
+        return None
+    found, rest = places.split(re.findall(r"[a-z0-9]+", folded))
+    suburbs = [name for level, name in found if level == "suburb"]
+    if len(suburbs) != 1 or any(block not in places.above(("suburb", suburbs[0]))
+                                for block in found if block[0] != "suburb"):
+        return None
+    subject = [w for w in rest if w not in _FILLER and w not in _ANYTHING and len(w) > 1]
+    return Area(suburbs[0], not subject)
 
 
 def matches(question: Question, biz: Business) -> bool:

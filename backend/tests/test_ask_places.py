@@ -50,6 +50,7 @@ def test_distance_is_from_the_suburb_asked_about_not_the_map(ask):
 ])
 def test_otherwise_the_search_is_exactly_as_before(client, ask, words):
     _, _, body = ask(words)
+    body.pop("area", None), body.pop("listings_url", None)  # the suburb's own page, additive
     assert body == client.get("/api/search", params={
         "q": "bakeries café restaurant food", **BONDI}).json()
     assert "place" not in body and "found_in" not in body
