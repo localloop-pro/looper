@@ -1,20 +1,21 @@
 # Looper status
 
-Updated 2026-12-06 (from merged PRs through #256); next review Monday 2026-12-07 and every Monday after. Single status file (#69); feature definitions: [bridge plan](plans/IMPLEMENTATION_PLAN.md).
+Updated 2026-12-31 through `main` at `cc44d7e`. Next review Monday 2027-01-04 and every Monday after. Feature definitions are in the [bridge plan](plans/IMPLEMENTATION_PLAN.md).
 
 ## What is live
-- Historical evidence records API/map wiring and bridge receipts on 2026-09-08 ([audit](plans/BLIND-SPOTS-2026-09-08.md) §§5, 8; merged PR #14). Current production: **unverified (owner probe needed)**; no production probes in this update.
-- Historical F4.3 gateway HTTP/audit proof is recorded in [evidence](plans/evidence/F4.3-pending-pins/README.md) (merged PR #7); Electron tool/voice acceptance and current production remain **unverified (owner probe needed)**.
+- [Issue #293](https://github.com/localloop-pro/looper/issues/293) reported that `/health` returned `dcf71f249c34`, 9 commits behind `cc44d7e` ([production drift #247](https://github.com/localloop-pro/looper/issues/247)). The same probe found 1 business at `/api/businesses` and 0 pins at `/api/pins` ([missing pins #280](https://github.com/localloop-pro/looper/issues/280)). Bill’s next Monday check will confirm loop readiness.
+- Merged after that API revision were the Worker proxy fix (#279), the daily loop check (#282), the persistent volume checklist (#286), the LocalLoop map pin feed (#288) and the TypeDB Community Edition deployment guide (#289). Merge history alone does not establish deployment.
+- Historical evidence covers [API/map wiring and bridge receipts](plans/BLIND-SPOTS-2026-09-08.md) (§§5, 8, PR #14) and [F4.3 gateway checks](plans/evidence/F4.3-pending-pins/README.md) (PR #7). Electron tool and voice acceptance still need owner testing.
 
 ## Built, dark, or waiting
 - Public-read cache/rate limit shipped dark (merged PR #16, #8); defaults remain off ([boundary](docs/EDGE-READ-BOUNDARY.md)). Bill must approve activation after origin protection.
-- Public-write lockdown is merged (#27 / PR #33; [tests](backend/tests/test_public_writes_lockdown.py)): reviews/onboard/pins default to 403; users/code reads removed. Deployment **unverified (owner probe needed)**; enabling writes needs Bill's approval.
-- No-access-log image fix is merged (#62 / PR #65; [trace tests](backend/tests/test_correlation_trace.py)); Bill's Coolify redeploy is pending ([E6 gate](docs/E6-RELEASE-GATE.md) §1).
-- Deployed commit marker is merged (#86 / PR #91); Bill must enable Coolify **Include Source Commit in Build** and redeploy to bake the marker into the image ([owner steps](docs/BACKEND-COMMIT-MARKER.md)). Production **unverified (owner probe needed)**.
-- Bad coordinates on public reads now return 422 in code (#95 / merged PR #97); Bill must redeploy Coolify before verifying the production behavior.
+- Public-write lockdown is merged (#27 / PR #33; [tests](backend/tests/test_public_writes_lockdown.py)): reviews/onboard/pins default to 403; users/code reads removed. Bill must verify the 403 responses and approve any change to enable writes.
+- No-access-log image fix is merged (#62 / PR #65; [trace tests](backend/tests/test_correlation_trace.py)); Bill checks the logs after redeploying ([E6 gate](docs/E6-RELEASE-GATE.md) §1).
+- Deployed commit marker is merged (#86 / PR #91); see [owner steps](docs/BACKEND-COMMIT-MARKER.md) if the marker is missing.
+- Bad coordinates on public reads now return 422 in code (#95 / merged PR #97); Bill checks this separately from health.
 - Origin lock is merged (#28 / PR #110, 2026-10-08), dark until `LOOPER_ORIGIN_KEY` is set; owner secret setup, deploy and verification are **unverified (owner probe needed)** and must precede trusting client-IP headers. Forwarded-header trust in production is narrowed (merged PR #131).
 - Public API front door shipped dark (merged PR #130); `LOOPER_FRONTDOOR_LIVE` stays off until Bill verifies it on Coolify. **Unverified (owner probe needed)**.
-- Merged since 2026-10-03, all code-only until Bill redeploys (production **unverified (owner probe needed)**): read performance batching (PR #35), plain-text search contract (PR #43), read-only identity check (PR #15), owner-verified CSV import ([runbook](docs/RUNBOOK-IMPORT-BUSINESSES.md), PR #103), Docker image smoke in CI (PR #92), required Jarvis smoke (PR #90), review/pin/search input bounds (PRs #108, #138, #172, #178) and reviewer first names hidden on public reads (PR #136).
+- Merged since 2026-10-03, tracked separately from deployment: read performance batching (PR #35), plain-text search contract (PR #43), read-only identity check (PR #15), owner-verified CSV import ([runbook](docs/RUNBOOK-IMPORT-BUSINESSES.md), PR #103), Docker image smoke in CI (PR #92), required Jarvis smoke (PR #90), review/pin/search input bounds (PRs #108, #138, #172, #178) and reviewer first names hidden on public reads (PR #136).
 - Worker correlation change is merged (PR #21 / #17); owner deploy remains gated by the E6 requirements recorded in closed #20. [Deploy/rollback runbook](docs/WORKER-DEPLOY-RUNBOOK.md) merged in PR #61; agents dry-run only.
 - Monday checklist (#98 / PR #99) and CI recovery (#96 / PR #100) are merged; owner-run documentation and GitHub automation need no application redeploy.
 - TypeDB and news-audio code merged in PR #5; production service/cron, TTS-cost approval and acceptance remain owner-gated ([deploy checklist](plans/features/10-deploy.md), [news checklist](plans/features/07-news-audio.md)).
@@ -68,7 +69,7 @@ CI recovery is merged (#96 / PR #100): an open `main is red` issue means the lat
 - No production access or deployment; owner redeploy and probe remain **unverified (owner probe needed)**.
 
 ## One thing being built
-- Teardown content and docs cleanup issues from the 2026-12-06 review ([playbook](docs/AGENT-PLAYBOOK-TEARDOWN.md), merged PR #246); this STATUS refresh is #252.
+- Bill to check deployment drift (#247) and missing pins (#280) before the next stranger trial.
 - Feature work stays frozen until ten strangers complete the loop (see below).
 
 ## Blocked and on whom
