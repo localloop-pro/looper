@@ -67,7 +67,8 @@ def test_business_without_a_card_has_no_offers(client, db):
     assert offers(client) == []
 
 
-@pytest.mark.parametrize("q", ["deals offers", "any deals", "offers in Bondi"])
+@pytest.mark.parametrize("q", ["deals offers", "any deals", "offers in Bondi",
+                               "Any deals?", "deals today?", "any deals, around here?"])
 def test_asking_for_deals_finds_the_card(client, db, q):
     deal(client)
     db.add(Business(name="Plain Cafe", category="café", lat=NEAR["lat"], lng=NEAR["lng"]))
