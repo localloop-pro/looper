@@ -303,6 +303,39 @@ const MIXED_VETS = {
     if (!raceState.fly) errors.push("deep-link fly not applied when an ask was queued");
     await race.close();
 
+    // 6d. Public offers from the HybridCard show under the business and are
+    // spoken; extra ones fold into a count; owner text can never add markup.
+    const deals = await browser.newPage({ viewport: { width: 320, height: 640 } });
+    deals.setDefaultTimeout(10_000);
+    deals.on("pageerror", (e) => errors.push("offers pageerror: " + e.message));
+    await deals.addInitScript(captureSpeech);
+    await deals.goto("http://127.0.0.1:8088/tests/jarvis-harness.html");
+    await deals.waitForSelector("#looper-jarvis .lj-face-btn .looper-face");
+    const offersSpoken = await spokenFor(deals, "any deals near me", {
+      query: "deals offers", message: "Here are 2 options.", total_results: 2, results: [
+        Object.assign({}, VET, { business_id: 31, name: "Test Salon", category: "hairdresser", lat: -33.8915, lng: 151.2743,
+          distance_km: 0.4, card_url: "https://hybridcard.ai/c/test-salon", offers: [
+            { kind: "deal", title: "20% off <img src=x onerror=alert(1)>", summary: "Weekdays only" },
+            { kind: "giftcard", title: "$50 gift card", summary: null },
+            { kind: "job", title: "Junior stylist", summary: null },
+            { kind: "job", title: "Receptionist", summary: null },
+            { kind: "constructor", title: "Unknown kind", summary: null },
+          ] }),
+        Object.assign({}, VET, { business_id: 32, name: "No Offers", lat: -33.892, lng: 151.275, distance_km: 0.5 }),
+      ],
+    });
+    const offerLines = await deals.$$eval("#looper-jarvis .lj-offers li", (els) => els.map((e) => e.textContent));
+    console.log("offers:", JSON.stringify(offerLines));
+    if (offerLines.length !== 4 || !/^Deal 20% off <img/.test(offerLines[0]) || !/Weekdays only/.test(offerLines[0]) ||
+        offerLines[1] !== "Gift card $50 gift card" || offerLines[2] !== "Job Junior stylist" || offerLines[3] !== "+1 more on the card") {
+      errors.push("card offers rendered wrong: " + JSON.stringify(offerLines));
+    }
+    if (await deals.$("#looper-jarvis .lj-offers img")) errors.push("offer title injected markup");
+    if ((await deals.$$("#looper-jarvis .lj-offers")).length !== 1) errors.push("business without offers got an offers list");
+    if (!/Test Salon\. Deal: 20% off/.test(offersSpoken)) errors.push("offer not spoken: " + offersSpoken);
+    if (await deals.$eval("#lj-panel", (el) => el.scrollWidth > el.clientWidth)) errors.push("offers overflow the 320px panel");
+    await deals.close();
+
     // 7. Mobile fit: on a 320px phone the dock must stay inside the viewport
     const mob = await browser.newPage({ viewport: { width: 320, height: 640 } });
     mob.setDefaultTimeout(10_000);
@@ -469,6 +502,55 @@ const MIXED_VETS = {
     await phone.click('#looper-jarvis .lj-option[data-i="1"]');
     await checkPhonePins("option tap", [[151.2748, -33.8908]]);
     await phone.close();
+    }
+
+    // 10. The results and help panels can be closed by touch and keyboard:
+    // panel and pins go away and focus lands on a visible dock button.
+    for (const vp of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+      const cl = await browser.newPage({ viewport: vp });
+      cl.setDefaultTimeout(10_000);
+      cl.on("pageerror", (e) => errors.push("close pageerror: " + e.message));
+      await cl.goto("http://127.0.0.1:8088/tests/jarvis-harness.html?defer=1");
+      await cl.evaluate(() => {
+        window.__pins = 0;
+        const Marker = function () {
+          return { setLngLat() { return this; }, addTo() { window.__pins++; return this; }, remove() { window.__pins--; } };
+        };
+        LooperJarvis.init({ map: window.fakeMap, apiBase: "http://stub", markerLib: { Marker } });
+      });
+      const close = cl.getByRole("button", { name: "Close this panel" });
+      for (const [text, how] of [["find me a cafe", "click"], ["find me a cafe", "Enter"], ["find me a cafe", "Escape"], ["help", "click"]]) {
+        const tag = "close " + vp.width + "px '" + text + "' by " + how;
+        await cl.evaluate((t) => { LooperJarvis.ask(t); }, text);
+        if (text !== "help") {
+          await cl.waitForFunction(() => window.__pins === 3);
+          // still reachable at the end of a long list
+          await cl.$eval("#lj-panel", (el) => { el.scrollTop = el.scrollHeight; });
+        }
+        if (how === "click") await close.click();
+        else { await close.focus(); await cl.keyboard.press(how); }
+        const after = await cl.evaluate(() => ({
+          shown: document.getElementById("lj-panel").getBoundingClientRect().height,
+          pins: window.__pins, focus: document.activeElement.id,
+        }));
+        console.log(tag + ":", JSON.stringify(after));
+        if (after.shown || after.pins || after.focus !== "lj-type") errors.push(tag + " failed: " + JSON.stringify(after));
+      }
+      // Closed while a search is still on its way: the late answer stays away.
+      const late = await cl.evaluate(async () => {
+        LooperJarvis.ask("help");
+        window.__searchFor = () => ({ delayMs: 200 });
+        LooperJarvis.ask("find me a cafe");
+        document.querySelector("#lj-panel .lj-close").click();
+        await new Promise((r) => setTimeout(r, 600));
+        return {
+          shown: document.getElementById("lj-panel").getBoundingClientRect().height,
+          pins: window.__pins, status: document.getElementById("lj-status").textContent,
+        };
+      });
+      console.log("close during search " + vp.width + "px:", JSON.stringify(late));
+      if (late.shown || late.pins || !/^Tap my face/.test(late.status)) errors.push("late answer reopened the panel: " + JSON.stringify(late));
+      await cl.close();
     }
 
     console.log("errors:", errors.length ? errors : "none");

@@ -22,11 +22,13 @@ export default function App() {
   ]);
   const [status, setStatus] = useState("Idle");
   const [textPrompt, setTextPrompt] = useState("");
+  const [needsConnect, setNeedsConnect] = useState(false);
   const clientRef = useRef<LooperRealtimeClient | null>(null);
 
   const isConnected = connectionState === "connected";
 
   async function connect() {
+    setNeedsConnect(false);
     const client = new LooperRealtimeClient({
       onConnectionState: setConnectionState,
       onMood: setMood,
@@ -82,6 +84,9 @@ export default function App() {
   function sendTextPrompt() {
     const trimmed = textPrompt.trim();
     if (!trimmed) return;
+    // Nothing can be sent yet: keep the text and say why.
+    setNeedsConnect(!isConnected);
+    if (!isConnected) return;
     clientRef.current?.sendText(trimmed);
     setTextPrompt("");
     setShowTypeInput(false);
@@ -112,9 +117,21 @@ export default function App() {
       <section className="companion-window">
         <section className="face-stage">
           <LooperFace mood={mood} mouthShape={mouthShape} />
+          <div className="face-notice" role="alert">
+            {connectionState === "error" ? <p>Looper couldn't connect. {status}</p> : null}
+          </div>
         </section>
 
         <footer className="bottom-console">
+          <div className="face-notice" role="status">
+            {showTypeInput && needsConnect && !isConnected ? (
+              <p>
+                {connectionState === "connecting"
+                  ? "Looper is still connecting. Your message is kept here. Send it once connected."
+                  : "Connect first: press the microphone button. Your message is kept here to send after that."}
+              </p>
+            ) : null}
+          </div>
           {showTypeInput ? (
             <section className="prompt-box">
               <input

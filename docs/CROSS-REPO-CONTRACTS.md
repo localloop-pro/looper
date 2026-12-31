@@ -38,6 +38,17 @@ is live code. Archived pages (`index2.html`, `index001.html`, `index-OG.html`,
 | C5 | MAP · `scripts/check-looper-health.cjs:7-25` (ops probe) | `GET https://api.localloop.ai/api/search` | none; sends `Origin: https://localloop.ai` | `q='accommodation hotel', lat, lng, radius_km=1.5, limit=5, intent=search` | HTTP status, `access-control-allow-origin`, `Array.isArray(results)` | `test_c5_map_health_check_probe` |
 | C6 | HC · `src/components/KaspaIdentityBadge.tsx:33-48` (browser, same-origin) → HC `src/app/api/identity/domains/[domain]/route.ts:16-24` (server) | `GET ${LOOPER_API_URL \|\| https://api.localloop.ai}/api/identity/domains/{domain}` (LP `routes/identity.py:14`) | none; `Accept: application/json`, `cache: 'no-store'`, 8 s timeout | path `domain` ∈ `localloop.kas`, `qikflo.kas` (pre-filtered by HC) | all of `KaspaIdentityRecord` (`src/lib/kaspaIdentity/types.ts:3-15`); the badge renders only `verificationState === 'fresh'`; non-2xx → HC serves its own `unavailable` record. **One server IP for all visitors → #40** | `test_c6_hybridcard_identity_proxy`, `test_c6_unknown_domain_is_non_2xx` |
 | C7 | MAP · `assets/js/kaspa-identity.js:44-46` (browser), mounted at `index.html:10735-10736`, `about.html:497-498` | `GET {looperApi \|\| https://api.localloop.ai}/api/identity/domains/localloop.kas` | none; `credentials: 'omit'` | path `domain` | `verificationState, domain, ownerAddress, assetId, verifiedAt, explorerUrl` (`:12-36`) | `test_c7_map_kaspa_identity_browser_call` |
+| C11 | HC `9b7a536` · `src/lib/bridge/outbox.ts:457` `enqueueListingEvent` → `targetConfig` `:550-556`; payload `src/lib/bridge/payload.ts:433-473` `buildListingPayload`; callers `src/lib/jobs/service.ts`, `src/lib/rentals/service.ts:42`. **Off today:** needs `LISTING_BRIDGE_PUSH=true` | `POST ${LOOPER_LISTING_INGEST_URL}` = `/api/ingest/hybridcard-listing` (LP `backend/routes/ingest.py` `ingest_hybridcard_listing`) | same HMAC as C1 | `source, event_kind (job\|rental\|giftcard), eventId, hybrid_card_id, title, category, lat?, lng?, public_card_url, active, updated_at, rank_boost:false`. Accepted when added: `listing_id, employment_type, rental_kind` | status only, as C1 | `test_c11_*` (upsert, no coords, empty category, closed → deactivated) |
+
+**`/api/search` results carry `offers[]` (additive).** Each is `{kind: deal|giftcard|job, title, summary?}`: the active public offers on that business's HybridCard, never a ranking input. Callers that ignore it keep working. Test: `backend/tests/test_search_card_offers.py`.
+
+**C11 has no stable listing id (looper#273).** Until the sender adds
+`listing_id`, Looper identifies a listing by card + kind + title + category,
+which is how the sender withdraws a renamed job. Two listings identical in all
+four are one row here, and closing either withdraws it. Rentals send only
+`active:true` on creation, so a closed rental stays active here. No gift-card
+caller exists in the sender yet. Unpublishing a card sends no listing events.
+Nothing public reads this table.
 
 **`GET /api/search` response, additive field (looper#73).** The response
 also carries `widened_to_km` (number or `null`). It is `null` unless the

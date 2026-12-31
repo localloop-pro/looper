@@ -1,6 +1,6 @@
 """LOOPER API — Pydantic Schemas"""
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from typing import Any, Optional, List
+from typing import Any, Literal, Optional, List
 from datetime import datetime
 
 
@@ -17,6 +17,13 @@ class OnboardUserResponse(BaseModel):
     message: str
 
 
+class CardOffer(BaseModel):
+    """One public offer on a business's HybridCard (never a ranking input)."""
+    kind: str  # deal, giftcard, job
+    title: str
+    summary: Optional[str] = None
+
+
 class SearchResult(BaseModel):
     business_id: int
     name: str
@@ -30,6 +37,7 @@ class SearchResult(BaseModel):
     distance_km: Optional[float]
     website: Optional[str] = None
     card_url: Optional[str] = None  # HybridCard public card link (never a ranking input)
+    offers: List[CardOffer] = []  # active public offers on that card (additive)
 
 
 class SearchPin(BaseModel):
@@ -179,3 +187,29 @@ class LocalLoopPinPayload(BaseModel):
         if self.active and None in (self.category, self.title, self.lat, self.lng):
             raise ValueError("an active pin needs category, title, lat and lng")
         return self
+
+
+class HybridCardListingPayload(BaseModel):
+    """HybridCard ListingPayload: a job, rental or gift card (looper#273).
+    Field for field the sender's buildListingPayload(), plus three optional
+    fields HybridCard proposes to add later. Unknown fields are ignored, and
+    the ledger keeps only the fields named here, so personal data sent by
+    mistake is never stored."""
+    model_config = ConfigDict(extra="ignore")
+
+    source: Literal["hybridcard"]
+    event_kind: Literal["job", "rental", "giftcard"]
+    eventId: str = Field(..., min_length=1, max_length=64)
+    hybrid_card_id: str = Field(..., min_length=1, max_length=100)
+    title: str = Field(..., min_length=1, max_length=200)
+    category: str = Field(..., max_length=100)  # the sender allows an empty category
+    lat: Optional[float] = Field(None, ge=-90.0, le=90.0, allow_inf_nan=False)
+    lng: Optional[float] = Field(None, ge=-180.0, le=180.0, allow_inf_nan=False)
+    public_card_url: str = Field(..., max_length=500)
+    active: bool
+    updated_at: Optional[str] = None
+    rank_boost: Literal[False] = False  # anti-bias: a listing asking for a boost is refused
+    # Proposed additive fields (hybridcard-v2 .seed/card-map-bridge/SPEC.md); not sent today.
+    listing_id: Optional[str] = Field(None, min_length=1, max_length=64)
+    employment_type: Optional[str] = Field(None, max_length=40)
+    rental_kind: Optional[str] = Field(None, max_length=40)
