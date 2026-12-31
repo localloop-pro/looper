@@ -10,6 +10,7 @@ Issue #121 intentionally refreshed only /api/businesses cases: eligibility
 and global review/proximity ordering now precede the limit. Issue #151
 intentionally refreshed the known-suburb /api/discover cases: a business
 with no coordinates is kept only when its suburb matches the requested one.
+The /api/search cases later gained the additive `offers` field (order unchanged).
 Other routes retain the original snapshot.
 
 Re-record ONLY for an intentional behaviour change:

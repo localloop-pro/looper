@@ -17,6 +17,13 @@ class OnboardUserResponse(BaseModel):
     message: str
 
 
+class CardOffer(BaseModel):
+    """One public offer on a business's HybridCard (never a ranking input)."""
+    kind: str  # deal, giftcard, job
+    title: str
+    summary: Optional[str] = None
+
+
 class SearchResult(BaseModel):
     business_id: int
     name: str
@@ -30,6 +37,7 @@ class SearchResult(BaseModel):
     distance_km: Optional[float]
     website: Optional[str] = None
     card_url: Optional[str] = None  # HybridCard public card link (never a ranking input)
+    offers: List[CardOffer] = []  # active public offers on that card (additive)
 
 
 class SearchPin(BaseModel):

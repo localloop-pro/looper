@@ -40,6 +40,8 @@ is live code. Archived pages (`index2.html`, `index001.html`, `index-OG.html`,
 | C7 | MAP · `assets/js/kaspa-identity.js:44-46` (browser), mounted at `index.html:10735-10736`, `about.html:497-498` | `GET {looperApi \|\| https://api.localloop.ai}/api/identity/domains/localloop.kas` | none; `credentials: 'omit'` | path `domain` | `verificationState, domain, ownerAddress, assetId, verifiedAt, explorerUrl` (`:12-36`) | `test_c7_map_kaspa_identity_browser_call` |
 | C11 | HC `9b7a536` · `src/lib/bridge/outbox.ts:457` `enqueueListingEvent` → `targetConfig` `:550-556`; payload `src/lib/bridge/payload.ts:433-473` `buildListingPayload`; callers `src/lib/jobs/service.ts`, `src/lib/rentals/service.ts:42`. **Off today:** needs `LISTING_BRIDGE_PUSH=true` | `POST ${LOOPER_LISTING_INGEST_URL}` = `/api/ingest/hybridcard-listing` (LP `backend/routes/ingest.py` `ingest_hybridcard_listing`) | same HMAC as C1 | `source, event_kind (job\|rental\|giftcard), eventId, hybrid_card_id, title, category, lat?, lng?, public_card_url, active, updated_at, rank_boost:false`. Accepted when added: `listing_id, employment_type, rental_kind` | status only, as C1 | `test_c11_*` (upsert, no coords, empty category, closed → deactivated) |
 
+**`/api/search` results carry `offers[]` (additive).** Each is `{kind: deal|giftcard|job, title, summary?}`: the active public offers on that business's HybridCard, never a ranking input. Callers that ignore it keep working. Test: `backend/tests/test_search_card_offers.py`.
+
 **C11 has no stable listing id (looper#273).** Until the sender adds
 `listing_id`, Looper identifies a listing by card + kind + title + category,
 which is how the sender withdraws a renamed job. Two listings identical in all

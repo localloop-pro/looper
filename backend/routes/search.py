@@ -7,7 +7,7 @@ from sqlalchemy import func
 from models import Business, Deal, Review, fold_accents, get_db
 from routes.params import OptionalLatitude, OptionalLongitude, RadiusKm
 from schemas import SearchResponse, SearchResult
-from services import map_pins, query_terms, telemetry
+from services import card_offers, map_pins, query_terms, telemetry
 
 router = APIRouter(prefix="/api", tags=["search"])
 
@@ -222,6 +222,11 @@ def search_businesses(
         conditions.append(func.fold_accents(Business.suburb).like(pattern))
         conditions.append(func.fold_accents(Business.description).like(pattern))
 
+    # "Any deals?" also finds businesses whose card has one. Eligibility only:
+    # the offer adds nothing to the score below.
+    offering_ids = card_offers.eligible_business_ids(db, search_tokens)
+    if offering_ids:
+        conditions.append(Business.id.in_(sorted(offering_ids)))
     # No tokens -> no text filter (an empty or_() was a silent no-op, and is
     # deprecated in SQLAlchemy 2.1).
     if conditions:
@@ -241,7 +246,8 @@ def search_businesses(
         }
         # LIKE is a substring prefilter; drop rows whose only hit is an
         # added alternative in the middle of a word ("hair" in "chair").
-        if not any(query_terms.group_matches(g, v) for g in groups for v in fields.values()):
+        if biz.id not in offering_ids and not any(
+                query_terms.group_matches(g, v) for g in groups for v in fields.values()):
             continue
 
         # Distance if coords available
@@ -301,6 +307,7 @@ def search_businesses(
     page_businesses = [r["business"] for r in page]
     tops = top_reviews(db, [biz.id for biz in page_businesses])
     urls = card_urls(db, page_businesses)
+    offers = card_offers.for_businesses(db, page_businesses, search_tokens)
     ranked = []
     for r in page:
         biz = r["business"]
@@ -318,6 +325,7 @@ def search_businesses(
             distance_km=r["distance_km"],
             website=biz.website,
             card_url=urls.get(biz.id),
+            offers=offers.get(biz.id, []),
         ))
 
     message = _message(q, category, ranked, radius_km, widened_to_km)

@@ -410,8 +410,8 @@ async def ingest_localloop_pin(
 async def ingest_hybridcard_listing(request: Request, db: Session = Depends(get_db)):
     """Receiver for HybridCard jobs, rentals and gift cards (looper#273).
 
-    Same envelope as the deal and card receivers. Stores only: nothing public
-    reads listings yet, and they never touch business ranking.
+    Same envelope as the deal and card receivers. Stores only; /api/search
+    shows active jobs and gift cards, which never touch business ranking.
     """
     raw = await _verified_raw_body(request, "hybridcard-listing")
     try:

@@ -303,6 +303,39 @@ const MIXED_VETS = {
     if (!raceState.fly) errors.push("deep-link fly not applied when an ask was queued");
     await race.close();
 
+    // 6d. Public offers from the HybridCard show under the business and are
+    // spoken; extra ones fold into a count; owner text can never add markup.
+    const deals = await browser.newPage({ viewport: { width: 320, height: 640 } });
+    deals.setDefaultTimeout(10_000);
+    deals.on("pageerror", (e) => errors.push("offers pageerror: " + e.message));
+    await deals.addInitScript(captureSpeech);
+    await deals.goto("http://127.0.0.1:8088/tests/jarvis-harness.html");
+    await deals.waitForSelector("#looper-jarvis .lj-face-btn .looper-face");
+    const offersSpoken = await spokenFor(deals, "any deals near me", {
+      query: "deals offers", message: "Here are 2 options.", total_results: 2, results: [
+        Object.assign({}, VET, { business_id: 31, name: "Test Salon", category: "hairdresser", lat: -33.8915, lng: 151.2743,
+          distance_km: 0.4, card_url: "https://hybridcard.ai/c/test-salon", offers: [
+            { kind: "deal", title: "20% off <img src=x onerror=alert(1)>", summary: "Weekdays only" },
+            { kind: "giftcard", title: "$50 gift card", summary: null },
+            { kind: "job", title: "Junior stylist", summary: null },
+            { kind: "job", title: "Receptionist", summary: null },
+            { kind: "constructor", title: "Unknown kind", summary: null },
+          ] }),
+        Object.assign({}, VET, { business_id: 32, name: "No Offers", lat: -33.892, lng: 151.275, distance_km: 0.5 }),
+      ],
+    });
+    const offerLines = await deals.$$eval("#looper-jarvis .lj-offers li", (els) => els.map((e) => e.textContent));
+    console.log("offers:", JSON.stringify(offerLines));
+    if (offerLines.length !== 4 || !/^Deal 20% off <img/.test(offerLines[0]) || !/Weekdays only/.test(offerLines[0]) ||
+        offerLines[1] !== "Gift card $50 gift card" || offerLines[2] !== "Job Junior stylist" || offerLines[3] !== "+1 more on the card") {
+      errors.push("card offers rendered wrong: " + JSON.stringify(offerLines));
+    }
+    if (await deals.$("#looper-jarvis .lj-offers img")) errors.push("offer title injected markup");
+    if ((await deals.$$("#looper-jarvis .lj-offers")).length !== 1) errors.push("business without offers got an offers list");
+    if (!/Test Salon\. Deal: 20% off/.test(offersSpoken)) errors.push("offer not spoken: " + offersSpoken);
+    if (await deals.$eval("#lj-panel", (el) => el.scrollWidth > el.clientWidth)) errors.push("offers overflow the 320px panel");
+    await deals.close();
+
     // 7. Mobile fit: on a 320px phone the dock must stay inside the viewport
     const mob = await browser.newPage({ viewport: { width: 320, height: 640 } });
     mob.setDefaultTimeout(10_000);

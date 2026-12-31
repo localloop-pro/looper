@@ -30,7 +30,7 @@ def test_search_sql_count_is_independent_of_limit(client, db, monkeypatch):
     twenty = _statement_count(client, meter, "/api/search", {**params, "limit": 20})
 
     assert one == twenty
-    assert one <= 6
+    assert one <= 7  # one of them reads the offers for the whole page
 
 
 def test_discover_sql_count_is_independent_of_limit(client, db, monkeypatch):

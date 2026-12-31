@@ -139,6 +139,10 @@
     "#looper-jarvis .lj-option .lj-name{display:block;background:none;border:0;padding:0;margin:0;color:inherit;font-family:inherit;font-weight:650;font-size:13px;text-align:left;cursor:pointer;border-radius:4px;}",
     "#looper-jarvis .lj-option .lj-name:focus-visible{outline:2px solid #7ddfff;outline-offset:2px;}",
     "#looper-jarvis .lj-option .lj-meta{font-size:12px;color:#9fb4c8;}",
+    "#looper-jarvis .lj-offers{list-style:none;margin:6px 0 0;padding:0;font-size:12px;color:#eaf6ff;}",
+    "#looper-jarvis .lj-offers li{margin-top:4px;overflow-wrap:anywhere;}",
+    "#looper-jarvis .lj-offers strong{color:#f9a8d4;font-weight:650;}",
+    "#looper-jarvis .lj-offer-note{display:block;color:#9fb4c8;}",
     "#looper-jarvis .lj-option a{color:#7ddfff;text-decoration:none;font-size:12px;white-space:nowrap;}",
     "#looper-jarvis .lj-dock{display:flex;align-items:center;gap:10px;}",
     "#looper-jarvis .lj-face-btn{position:relative;border:none;background:none;padding:0;cursor:pointer;border-radius:999px;}",
@@ -706,6 +710,34 @@
     return safeUrl(r.card_url);
   }
 
+  // Public offers on the business's HybridCard (deals, gift cards, jobs).
+  var OFFER_KINDS = { deal: "Deal", giftcard: "Gift card", job: "Job" };
+  var OFFERS_SHOWN = 3;
+
+  function cardOffers(r) {
+    return (Array.isArray(r.offers) ? r.offers : []).filter(function (o) {
+      return o && o.title && Object.prototype.hasOwnProperty.call(OFFER_KINDS, o.kind);
+    });
+  }
+
+  function offersHtml(r) {
+    var offers = cardOffers(r);
+    if (!offers.length) return "";
+    var more = offers.length - OFFERS_SHOWN;
+    return '<ul class="lj-offers" aria-label="' + escapeHtml("Offers from " + r.name) + '">' +
+      offers.slice(0, OFFERS_SHOWN).map(function (o) {
+        return "<li><strong>" + OFFER_KINDS[o.kind] + "</strong> " + escapeHtml(o.title) +
+          (o.summary ? '<span class="lj-offer-note">' + escapeHtml(o.summary) + "</span>" : "") + "</li>";
+      }).join("") +
+      (more > 0 ? "<li>+" + more + " more on the card</li>" : "") + "</ul>";
+  }
+
+  // "Deal: 20% off colour". The API lists the kind that was asked for first.
+  function offerSpoken(r) {
+    var first = cardOffers(r)[0];
+    return first ? OFFER_KINDS[first.kind] + ": " + first.title : "";
+  }
+
   function optionsHtml(results, headline) {
     var html = '<p class="lj-msg">' + escapeHtml(headline) + "</p>";
     results.forEach(function (r, i) {
@@ -727,7 +759,7 @@
         '<div class="lj-option" data-i="' + i + '">' +
         '<div><button type="button" class="lj-name" aria-label="Show ' + escapeHtml(r.name) + ' on the map">' +
         (i + 1) + ". " + escapeHtml(r.name) + "</button>" +
-        '<div class="lj-meta">' + escapeHtml(meta) + "</div></div>" +
+        '<div class="lj-meta">' + escapeHtml(meta) + "</div>" + offersHtml(r) + "</div>" +
         "<div>" + link + "</div></div>";
     });
     return html;
@@ -784,6 +816,7 @@
       var bit = r.name;
       if (r.avg_rating) bit += " has " + r.avg_rating + " stars from " + reviewsText(r.review_count);
       else if (r.review_count) bit += " has " + reviewsText(r.review_count);
+      if ((cmd.intent === "offers" || cmd.category === "Job-Offers") && offerSpoken(r)) bit += ". " + offerSpoken(r);
       return bit;
     });
     var tail = "";
@@ -948,6 +981,7 @@
       if (top.avg_rating) line += " — " + top.avg_rating + " stars from " + top.review_count + " community reviews.";
       else line += " — no reviews yet. Maybe you'll leave the first one?";
       if (top.top_review) line += " One local said: " + top.top_review;
+      if (offerSpoken(top)) line += " On their card, " + offerSpoken(top) + ".";
       var to_speech_ms = performance.now() - turnStart;
       recordTiming({ intent: cmd.intent, rid: timingMeta.rid, cache: timingMeta.cache, status: timingMeta.status,
         route_ms: route_ms, fetch_ms: timingMeta.fetch_ms, parse_ms: timingMeta.parse_ms,

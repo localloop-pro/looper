@@ -191,9 +191,9 @@ class HybridCardListing(Base):
     """A HybridCard job, rental or gift card mirrored through
     POST /api/ingest/hybridcard-listing (looper#273). listing_key says which
     listing an event is about (services/listing_identity.py). active=False
-    means the listing was withdrawn; the row is kept, never deleted. No
-    public route reads this table: making listings searchable is an owner
-    decision."""
+    means the listing was withdrawn; the row is kept, never deleted.
+    /api/search shows active jobs and gift cards beside the business
+    (services/card_offers.py); rentals stay unread."""
     __tablename__ = "hybridcard_listings"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
