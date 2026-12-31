@@ -43,6 +43,11 @@ const path = require("node:path");
         return result.violations.map(v => [v.id, v.nodes.map(n => n.target)]);
       });
       assert.deepEqual(violations, []);
+      if (process.env.DEMO_SCREENSHOT_DIR) {
+        await page.screenshot({
+          path: path.join(process.env.DEMO_SCREENSHOT_DIR, `demo-map-${width}.png`),
+        });
+      }
       console.log(width, "heading, description, map bounds, first Tab passed, zero axe WCAG 2 A/AA violations");
       await page.close();
     }
