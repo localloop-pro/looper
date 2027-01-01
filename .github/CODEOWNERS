@@ -1,0 +1,10 @@
+# Who looks after which code. Bill (localloop-pro) owns everything.
+# The areas below are listed so a change to them always gets a careful look:
+# the database, the public search API, the HybridCard feed and deploys.
+*                       @localloop-pro
+
+/backend/migrations/    @localloop-pro
+/backend/routes/        @localloop-pro
+/workers/               @localloop-pro
+/deploy/                @localloop-pro
+/.github/               @localloop-pro
