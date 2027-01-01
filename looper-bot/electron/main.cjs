@@ -1297,12 +1297,7 @@ Here is what you can ask me to do.
 - "Switch to computer use mode and open Notes."`;
 }
 
-async function generateImage(args) {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) {
-    return imageErrorArtifact("OPENAI_API_KEY is missing in .env.local.");
-  }
-
+async function postOpenAiImageGeneration({ apiKey, prompt, size }) {
   const response = await fetch("https://api.openai.com/v1/images/generations", {
     method: "POST",
     headers: {
@@ -1311,17 +1306,34 @@ async function generateImage(args) {
     },
     body: JSON.stringify({
       model: "gpt-image-2",
-      prompt: String(args.prompt || ""),
-      size: String(args.size || "1024x1024"),
+      prompt,
+      size,
       quality: "medium",
     }),
   });
 
   if (!response.ok) {
-    return imageErrorArtifact(`Image generation failed: ${response.status} ${await response.text()}`);
+    return { ok: false, status: response.status, body: await response.text() };
+  }
+  return { ok: true, data: await response.json() };
+}
+
+async function generateImage(args) {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    return imageErrorArtifact("OPENAI_API_KEY is missing in .env.local.");
   }
 
-  const data = await response.json();
+  const result = await postOpenAiImageGeneration({
+    apiKey,
+    prompt: String(args.prompt || ""),
+    size: String(args.size || "1024x1024"),
+  });
+  if (!result.ok) {
+    return imageErrorArtifact(`Image generation failed: ${result.status} ${result.body}`);
+  }
+
+  const data = result.data;
   const b64 = data.data?.[0]?.b64_json;
   const url = data.data?.[0]?.url;
   if (b64) {
@@ -1545,26 +1557,11 @@ async function createThumbnailImage({ prompt, size, inputPaths }) {
     return await editImageWithInputs({ apiKey, prompt, size, inputPaths });
   }
 
-  const response = await fetch("https://api.openai.com/v1/images/generations", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: "gpt-image-2",
-      prompt,
-      size,
-      quality: "medium",
-    }),
-  });
-
-  if (!response.ok) {
-    throw new Error(`Thumbnail generation failed: ${response.status} ${await response.text()}`);
+  const result = await postOpenAiImageGeneration({ apiKey, prompt, size });
+  if (!result.ok) {
+    throw new Error(`Thumbnail generation failed: ${result.status} ${result.body}`);
   }
-
-  const data = await response.json();
-  return await saveImageResponse(data, "thumbnail");
+  return await saveImageResponse(result.data, "thumbnail");
 }
 
 async function editImageWithInputs({ apiKey, prompt, size, inputPaths }) {
